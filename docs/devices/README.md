@@ -25,6 +25,7 @@ What works:
 
 - Seamless cuts on TextureView, 11 ms late at the median and 12 ms at the 95th percentile. Cuts a second apart, cuts with sound, and two layers side by side are seamless too.
 - SurfaceView cuts are seamless but land about 78 ms late, and with mixed codecs it drops frames (about 190 a minute go unshown).
+- 60 fps on SurfaceView shows 93% of its frames. Before the library handed frames to a SurfaceView 100 ms early, HEVC and VP9 at 60 fps showed about a fifth of them.
 - Hard cuts, when forced, take about 260 ms.
 - `reuseDecoder` plays files that share a format on one decoder, on time.
 - Pages and images, including animated ones; a page's sound stops at its cut.
@@ -46,6 +47,7 @@ What works:
 
 - Seamless cuts on TextureView, 3 ms late at the median and 4 ms at the 95th percentile. Cuts a second apart, sound, and two layers side by side are seamless too: it runs four decoders at once.
 - SurfaceView cuts are seamless but about 96 ms late, and the outgoing clip's last frame stays up about 400 ms longer than it should at the 95th percentile. With sound or mixed codecs it drops many frames. Use TextureView here.
+- 60 fps on SurfaceView shows 94% of its frames; before the library handed frames to a SurfaceView 100 ms early, VP9 at 60 fps showed about a quarter of them.
 - Hard cuts, when forced, take about 250 ms on TextureView and 325 ms on SurfaceView.
 - 4K HEVC plays, and two 4K HEVC decoders ran side by side when the 4K limit was lifted. With the default `maxLargeVideoDecoders = 1`, cuts between 4K clips are hard cuts.
 - Hardware decoders for H.264, HEVC, VP9 and AV1 at 1080p.

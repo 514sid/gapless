@@ -1,6 +1,7 @@
 package io.screenly.labs.gapless.internal.video
 
 import android.content.Context
+import android.hardware.display.DisplayManager
 import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.media3.common.C
@@ -11,6 +12,9 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
+import android.view.Display
+import kotlin.math.ceil
+import kotlin.math.roundToLong
 import androidx.media3.exoplayer.rtsp.RtspMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import io.screenly.labs.gapless.GaplessVideoConfig
@@ -44,6 +48,13 @@ internal fun defaultExoPlayer(
         .setRenderersFactory(
             FrameTrackingRenderersFactory(context, onFrameShown)
                 .setEnableDecoderFallback(config.enableDecoderFallback)
+                .apply {
+                    // See earlySchedulingUs. A TextureView gains nothing from it, so it keeps
+                    // Media3's default.
+                    if (config.surfaceView) {
+                        setVideoRendererEarlySchedulingThresholdUs(earlySchedulingUs(displayRefreshHz(context)))
+                    }
+                }
         )
         .setLoadControl(
             DefaultLoadControl.Builder()
@@ -103,3 +114,25 @@ private class FrameTrackingRenderersFactory(
     override fun getCodecAdapterFactory(): MediaCodecAdapter.Factory =
         FrameTrackingCodecFactory(super.getCodecAdapterFactory(), onFrameShown)
 }
+
+/** How far ahead of its time a frame goes to a SurfaceView, before rounding to whole refreshes. */
+internal const val EARLY_SCHEDULING_TARGET_US = 100_000L
+
+/**
+ * How far ahead of its time each frame is handed to a SurfaceView, for a display refreshing at
+ * [refreshHz]. Media3's default of 50 ms leaves the Fire TV Stick 4K and the Xiaomi TV Stick 4K
+ * showing about a fifth of the frames of 60 fps HEVC and VP9; 100 ms shows over 80%. The value is
+ * rounded up to a whole number of refreshes: on a half-refresh boundary (75 ms at 60 Hz) frames
+ * land on alternate refreshes and a TextureView loses a third of them. See
+ * docs/development/experiments.md.
+ */
+internal fun earlySchedulingUs(refreshHz: Float): Long {
+    val hz = if (refreshHz.isFinite() && refreshHz >= 1f) refreshHz else 60f
+    val periodUs = 1_000_000.0 / hz
+    val refreshes = ceil(EARLY_SCHEDULING_TARGET_US / periodUs - 0.01)
+    return (refreshes * periodUs).roundToLong()
+}
+
+/** The refresh rate of the default display's current mode, or 0 when it can't be read. */
+private fun displayRefreshHz(context: Context): Float =
+    context.getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)?.refreshRate ?: 0f

@@ -78,6 +78,9 @@ package io.screenly.labs.gapless
  * `SurfaceView` can't be turned, so a rotated player keeps using `TextureView`. Video then sits
  * beneath everything else the player draws: an image or page in a higher layer still covers it,
  * but two layers of video must not overlap.
+ * Frames go to a `SurfaceView` about 100 ms ahead of their time instead of Media3's 50, rounded
+ * to whole refreshes of the display, which keeps 60 fps smooth on sticks that drop most of its
+ * frames at the default.
  * @param reuseDecoder Off by default. A video file that follows another video file in a layer, with
  * the same codec, profile, colour, size and frame rate, and unless muted the same audio codec,
  * sample rate and channels, is queued behind it in the same player and plays on the same decoders.
