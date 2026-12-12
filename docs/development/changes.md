@@ -11,6 +11,7 @@
 | A new sample file | `samples/generate.py`, which writes `samples.json`; never edit the manifest by hand, since the next run of the generator overwrites it |
 | A new device scenario | `Scenario.kt`, a `@Test` method in `Scenarios.kt`, and [device scenarios](../device-scenarios.md) |
 | A device checked | [tested devices](../devices/README.md), and its page from `run.py --publish` |
+| An experiment that ends, kept or not | a section in [experiments](experiments.md) with what was tried, the numbers and the decision |
 
 A change to the default of an option changes behaviour for every app that upgrades, without a compile error. Say so in the release notes.
 

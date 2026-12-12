@@ -10,7 +10,7 @@ Read [docs/signage](docs/signage/README.md). It covers what the library does and
 
 ## Working on the library
 
-Read [docs/development](docs/development/README.md): the principles that decide what belongs in the library, how the engines are built, how to test a change on the computer and on devices, and what to update alongside the code.
+Read [docs/development](docs/development/README.md): the principles that decide what belongs in the library, how the engines are built, how to test a change on the computer and on devices, and what to update alongside the code. Before trying a performance idea, check [experiments](docs/development/experiments.md): it may already have been measured. When an experiment ends, record it there, kept or dropped.
 
 The rule that matters most: the library is infrastructure for signage players, not a player. It plays what it's asked to and reports what happened through `GaplessEvent`. Choices that depend on the content, the customer or the device fleet belong in the app. A new automatic decision in the library is usually better as an event or option the app acts on.
 
