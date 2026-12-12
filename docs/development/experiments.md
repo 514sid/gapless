@@ -99,6 +99,18 @@ At 75 ms, TextureView lost a third of its frames and stuttered 15 to 25 times as
 
 100 ms costs nothing measured on either view, but the gain is all on SurfaceView, and on TextureView a value that isn't a whole number of refreshes is a trap. Kept: 100 ms rounded up to whole refreshes of the display mode on SurfaceView, and Media3's default on TextureView. With it, `high_fps_surface` passes on all three devices: 93% of frames shown on the Fire stick, 94% on the Xiaomi, 100% on the TCL.
 
+#### Hard cuts on SurfaceView after the change
+
+On the Xiaomi, 42 clips each with SurfaceView hard cuts (`hard_cuts_surface` and `one_decoder_surface`, three rounds), counting runs of 3 or more frames missing from the screen:
+
+| | Bursts | At a clip's start |
+| --- | --- | --- |
+| 50 ms | 56, of 4 frames, a second apart in the middle of clips | 0 |
+| 100 ms | 5 | 4, each the 5 frames after the first |
+| 100 ms, clip held until the window has drawn | 2 | 0 |
+
+At 100 ms the clip of a hard cut started as soon as its first frame was decoded, in the same moment as the view's layout changed for it, and its next frames, queued 100 ms ahead, were sometimes dropped. It now waits two refreshes on its first frame before running, on SurfaceView only. Cost: hard cuts about 30 ms later (median 361 against 326 ms on `hard_cuts_surface`). Kept.
+
 ### Renderer prewarming (December 2026, Media3 1.11.1)
 
 With `experimentalSetEnableMediaCodecVideoRendererPrewarming`, a player opens the next playlist item's decoder on a second renderer within 10 s of the transition, decodes its first frames into a placeholder surface, and switches that decoder onto the screen's surface at the cut. The experiment let `reuseDecoder` queue clips of any format that way, instead of only clips encoded alike.

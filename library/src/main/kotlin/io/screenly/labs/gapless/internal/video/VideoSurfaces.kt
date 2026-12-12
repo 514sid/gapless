@@ -312,6 +312,16 @@ internal class SharedSurface(
 
     override fun isStagedWithoutSurface(slot: Int) = slot != owner
 
+    // The clip of a hard cut waits on its first frame until the window has drawn the change of
+    // layout that comes with it. Started at once, it queued its next frames 100 ms ahead (see
+    // earlySchedulingUs) while the surface was still being resized, and the Xiaomi TV Stick 4K
+    // dropped the first five of them at about one hard cut in ten.
+    override fun afterShown(slot: Int, then: () -> Unit) {
+        Choreographer.getInstance().postFrameCallback {
+            Choreographer.getInstance().postFrameCallback { then() }
+        }
+    }
+
     override fun takeStill(slot: Int) = stillNext[slot].compareAndSet(true, false)
 
     override fun clearStill(slot: Int) = stillNext[slot].set(false)
