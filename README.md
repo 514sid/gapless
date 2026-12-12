@@ -764,8 +764,10 @@ val manager = GaplessController(lifecycleScope, clock = GaplessClock { sharedClo
 manager.play(next, startAtMs = slotStart)
 ```
 
-The cut happens when `play` is called, so call it at the slot start. A video played with a start
-time is then kept on that timeline while it plays:
+A video whose start time is still ahead waits for it, so `play` can be called early; stage the
+asset with `prepareNext` before then so the cut is seamless. A `start`, `play` or `stop` called
+meanwhile replaces it. An image or a page is cut to when `play` is called. A video played with a
+start time is then kept on that timeline while it plays:
 
 - A clip that started late plays up to 5% faster until it has caught up, over about two seconds.
 - A clip that drifts from the shared clock is sped up or slowed down by a fraction of a percent.

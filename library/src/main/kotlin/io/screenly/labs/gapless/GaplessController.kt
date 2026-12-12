@@ -216,6 +216,9 @@ public class GaplessController(
     private var pendingShow: PlaybackItem? = null
     private var showTimeoutJob: Job? = null
 
+    // A video played with a start time still ahead waits here to be sent again once it's due.
+    private var heldPlay: Job? = null
+
     init {
         _layers.value = mapOf(0 to this)
         scope.launch {
@@ -267,6 +270,10 @@ public class GaplessController(
     /**
      * Cuts to [asset] like [play], and keeps a video on a timeline for as long as it plays.
      * Experimental: see [ExperimentalGaplessApi].
+     *
+     * A video whose [startAtMs] is still ahead waits until then to be cut to, so this can be
+     * called early; stage it ahead with [prepareNext] so the cut is seamless. A [start], [play]
+     * or [stop] called meanwhile replaces it, and it is never cut to.
      *
      * @param startAtMs For video: when the clip's position should be zero, on the controller's
      * clock (the [GaplessClock] given to the constructor, otherwise the wall clock). A clip that
@@ -413,6 +420,8 @@ public class GaplessController(
     private suspend fun handle(intent: Intent) {
         when (intent) {
             is Intent.Start, is Intent.Play, is Intent.Stop, is Intent.GroupStage -> {
+                heldPlay?.cancel()
+                heldPlay = null
                 resumeAsset = null
                 resumeNext = null
                 resumePositionMs = null
@@ -423,7 +432,17 @@ public class GaplessController(
         when (intent) {
             is Intent.Start -> handleStart(intent.asset)
             is Intent.PrepareNext -> stagePrepare(intent.asset)
-            is Intent.Play -> handlePlay(intent.asset, intent.startAtMs)
+            is Intent.Play -> {
+                val wait = intent.startAtMs?.takeIf { intent.asset is GaplessAsset.Video }?.let { it - clock.nowMs() } ?: 0L
+                if (wait > 0) {
+                    heldPlay = scope.launch {
+                        delay(wait)
+                        intents.trySend(intent)
+                    }
+                } else {
+                    handlePlay(intent.asset, intent.startAtMs)
+                }
+            }
             is Intent.ReadyToPlay -> {
                 if (intent.generation == generation) {
                     commitPlay(intent.asset, intent.item)

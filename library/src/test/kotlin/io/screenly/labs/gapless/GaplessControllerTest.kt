@@ -744,13 +744,53 @@ class GaplessControllerTest {
         h.controller.prepareNext(video("b"))
         runCurrent()
 
-        h.controller.play(video("b"), startAtMs = 5_000L)
+        h.controller.play(video("b"), startAtMs = 30L)
         runCurrent()
 
         val timeline = (h.plays.last() as PlaybackItem.Video).timeline!!
         assertSame(clock, timeline.clock)
-        assertEquals(5_000L, timeline.startAtMs)
-        assertEquals(42L - 5_000L, timeline.expectedPositionMs())
+        assertEquals(30L, timeline.startAtMs)
+        assertEquals(42L - 30L, timeline.expectedPositionMs())
+    }
+
+    @Test
+    fun `a video played with a start time still ahead is cut to only once it's due`() = runTest {
+        val h = Harness(this, clock = GaplessClock { testScheduler.currentTime })
+        runCurrent()
+        h.controller.start(video("a"))
+        settle()
+        h.controller.prepareNext(video("b"))
+        runCurrent()
+        val plays = h.plays.size
+        val due = testScheduler.currentTime + 1_500L
+
+        h.controller.play(video("b"), startAtMs = due)
+        advanceTimeBy(1_499L)
+        runCurrent()
+        assertEquals(plays, h.plays.size, "not cut to before its start")
+
+        advanceTimeBy(2L)
+        runCurrent()
+        assertEquals(plays + 1, h.plays.size)
+        assertEquals(due, (h.plays.last() as PlaybackItem.Video).timeline?.startAtMs)
+    }
+
+    @Test
+    fun `a play called while another waits for its start time replaces it`() = runTest {
+        val h = Harness(this, clock = GaplessClock { testScheduler.currentTime })
+        runCurrent()
+        h.controller.start(video("a"))
+        settle()
+        h.controller.prepareNext(video("b"))
+        runCurrent()
+
+        h.controller.play(video("b"), startAtMs = testScheduler.currentTime + 1_000L)
+        runCurrent()
+        h.controller.stop()
+        advanceTimeBy(5_000L)
+        runCurrent()
+
+        assertTrue(h.plays.none { (it as? PlaybackItem.Video)?.timeline != null }, "never cut to")
     }
 
     @Test
