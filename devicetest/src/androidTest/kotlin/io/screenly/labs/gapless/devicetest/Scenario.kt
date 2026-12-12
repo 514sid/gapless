@@ -133,6 +133,31 @@ data class Scenario(
             }
         }
 
+        /** Clips at 50 and 60 fps in several codecs, with one at 120 fps, more than any signage display shows. */
+        private fun highFrameRates() = playlist("h264_1080p60", "hevc_1080p60", "h264_1080p50", "vp9_1080p60", "h264_1080p120", "h264_1080p60")
+
+        /**
+         * Every clip plays at its own speed, and shows at least [SHOWN_SHARE] of the frames the
+         * display could show of it. The 120 fps clip may be refused instead, if no decoder declares
+         * it; the frames a display with fewer refreshes can't show aren't counted against it.
+         */
+        private val highFrameRatesHold: (Analysis) -> List<String> = { a ->
+            a.clips.filter { it.fps >= 50 }.mapNotNull { c ->
+                val speed = c.speed
+                val shown = c.shownFps
+                val showable = c.showableFps
+                when {
+                    c.shown == 0 -> if (c.assetId.substringBefore('#') == "h264_1080p120" && a.errorsFor("h264_1080p120").isNotEmpty()) null else "${c.assetId} neither showed nor was refused"
+                    speed != null && (speed < 0.95 || speed > 1.05) -> "${c.assetId} played at %.2f of its speed".format(speed)
+                    shown != null && showable != null && shown < showable * SHOWN_SHARE ->
+                        "${c.assetId} showed %.0f frames a second of the %.0f the display could show".format(shown, showable)
+                    else -> null
+                }
+            }
+        }
+
+        private const val SHOWN_SHARE = 0.75
+
         private fun broken() = playlist("h264_1080p30", "broken_garbage", "h264_1080p30", "broken_truncated", "image_jpg", "broken_missing", "h264_1080p30")
 
         private fun sideBySide(left: String, right: String, n: Int = 6): List<List<GaplessAsset>> = listOf(
@@ -301,6 +326,8 @@ data class Scenario(
             Scenario("same_surface", surface, listOf(same()), videoCuts = seamless),
             Scenario("mixed_texture", texture, listOf(mixed()), videoCuts = seamless, needs = setOf("hevc_1080p30", "vp9_1080p30")),
             Scenario("mixed_surface", surface, listOf(mixed()), videoCuts = seamless, needs = setOf("hevc_1080p30", "vp9_1080p30")),
+            Scenario("high_fps_texture", texture, listOf(highFrameRates()), videoCuts = seamless, failing = setOf("h264_1080p120"), needs = setOf("hevc_1080p60", "vp9_1080p60"), check = highFrameRatesHold),
+            Scenario("high_fps_surface", surface, listOf(highFrameRates()), videoCuts = seamless, failing = setOf("h264_1080p120"), needs = setOf("hevc_1080p60", "vp9_1080p60"), check = highFrameRatesHold),
             Scenario("fast_texture", texture, listOf(fast()), videoCuts = seamless),
             Scenario("fast_surface", surface, listOf(fast()), videoCuts = seamless),
             Scenario("content_texture", texture, listOf(content()), needs = setOf("hevc_1080p30")),

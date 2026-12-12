@@ -4,7 +4,10 @@ import io.screenly.labs.gapless.GaplessAsset
 import io.screenly.labs.gapless.GaplessDiagnosticsApi
 import io.screenly.labs.gapless.GaplessEvent
 import java.util.UUID
+import kotlin.math.ceil
 import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * What a run measured: each cut, each video clip, the app's window, and a summary of numbers to
@@ -40,8 +43,9 @@ class Analysis(private val scenario: Scenario, private val run: ScenarioRunner.R
         /** Frames that never showed in the clip's first half second, after the first one shown. */
         val skippedAtStart: Int?,
         /**
-         * Times a frame stayed up for more than one and a half of the clip's frame durations,
-         * after the clip's first half second.
+         * Times a frame stayed up for more than one and a half of the clip's frame durations, or of
+         * the refresh when the clip has more frames than the display has refreshes, after the
+         * clip's first half second.
          */
         val stutters: Int?,
         val maxGapMs: Double?,
@@ -49,6 +53,12 @@ class Analysis(private val scenario: Scenario, private val run: ScenarioRunner.R
         val dropped: Int?,
         val skipped: Int?,
         val maxConsecutiveDropped: Int?,
+        /** Frames shown a second after the clip's first half second: the frame rate as seen. */
+        val shownFps: Double? = null,
+        /** The clip's own time against the time it took on screen: 1 when it plays at its speed. */
+        val speed: Double? = null,
+        /** The most frames a second the display could show of it: its rate, or the refresh rate if lower. */
+        val showableFps: Double? = null,
     )
 
     data class Cut(
@@ -118,6 +128,32 @@ class Analysis(private val scenario: Scenario, private val run: ScenarioRunner.R
 
     private data class Frame(val ptsUs: Long, val releaseNs: Long, val shownNs: Long)
 
+    private fun isExcused(ns: Long) = run.excused.any { ns in it }
+
+    private val refreshList: List<Long> by lazy { recorder.refreshes.toList().sorted() }
+    private val refreshGaps: List<Long> by lazy { refreshList.zipWithNext().filter { (a, b) -> !isExcused(a) && !isExcused(b) }.map { (a, b) -> b - a } }
+    private val refreshNs: Double by lazy { refreshGaps.sorted().getOrNull(refreshGaps.size / 2)?.toDouble() ?: 16_666_667.0 }
+
+    /**
+     * How long one frame of a [fps] clip stays up at most when nothing goes wrong: a whole number
+     * of refreshes, since a frame changes only at one. 30 fps on 60 Hz is two refreshes; 50 fps on
+     * 60 Hz is one or two, and 120 fps on 60 Hz one.
+     */
+    private fun naturalHoldNs(fps: Int): Double = ceil(1_000_000_000.0 / fps / refreshNs - 0.05) * refreshNs
+
+    /** A frame up longer than this is a stutter. */
+    private fun stutterNs(fps: Int): Double = max(1_000_000_000.0 / fps * 1.5, naturalHoldNs(fps) + refreshNs / 2)
+
+    /**
+     * Of [window], frames released in order, how many the display had no refresh for. The decoder
+     * may already skip frames of a clip faster than the display, so this counts what was released.
+     */
+    private fun unshowable(window: List<Recorder.Release>): Int {
+        if (window.size < 2) return 0
+        val refreshes = (window.last().releaseNs - window.first().releaseNs) / refreshNs
+        return max(0, (window.size - 1 - refreshes).roundToInt())
+    }
+
     /** The frames shown, by clip, in the order shown. */
     private val shownByClip: Map<UUID, List<Frame>> = run {
         val all = layers.flatMap { layer ->
@@ -152,7 +188,7 @@ class Analysis(private val scenario: Scenario, private val run: ScenarioRunner.R
 
     private fun clip(layer: Int, assetId: String, id: UUID, untilNs: Long): Clip {
         val fps = Media.sampleOf(assetId).fps
-        val frameNs = 1_000_000_000.0 / fps
+        val frameNs = stutterNs(fps) / 1.5
         val released = releases.filter { it.playbackId == id }.sortedBy { it.releaseNs }.distinctBy { it.ptsUs }
         val counts = recorder.counts.filter { it.playbackId == id }
         val dropped = counts.takeIf { it.isNotEmpty() }?.sumOf { it.dropped }
@@ -175,19 +211,29 @@ class Analysis(private val scenario: Scenario, private val run: ScenarioRunner.R
             layer, assetId, id, fps,
             released = released.size,
             shown = shown.size,
-            notShown = released.count { it.releaseNs in first.releaseNs..last.releaseNs && it.ptsUs >= settledPts && it.ptsUs !in shownPts },
+            notShown = released.filter { it.releaseNs in first.releaseNs..last.releaseNs && it.ptsUs >= settledPts }.let { window ->
+                // A display with fewer refreshes than the clip has frames can't show them all.
+                max(0, window.count { it.ptsUs !in shownPts } - unshowable(window))
+            },
             lostAtStart = released.count { it.ptsUs < first.ptsUs },
-            skippedAtStart = released.count { it.ptsUs > first.ptsUs && it.ptsUs < settledPts && it.ptsUs !in shownPts },
+            skippedAtStart = released.filter { it.ptsUs > first.ptsUs && it.ptsUs < settledPts }.let { window ->
+                max(0, window.count { it.ptsUs !in shownPts } - unshowable(window))
+            },
             stutters = gaps.count { it > frameNs * 1.5 },
             maxGapMs = gaps.maxOrNull()?.let { it / 1e6 },
             onScreenMs = (last.shownNs - first.shownNs) / 1e6,
             dropped = dropped,
             skipped = skipped,
             maxConsecutiveDropped = maxConsecutive,
+            shownFps = onScreen.filter { it.shownNs >= settled }.let { s ->
+                if (s.size < 2) null else (s.size - 1) / ((s.last().shownNs - s.first().shownNs) / 1e9)
+            },
+            speed = if (last.shownNs - first.shownNs < SPEED_SPAN_NS) null
+            else (last.ptsUs - first.ptsUs) * 1_000.0 / (last.shownNs - first.shownNs),
+            showableFps = min(fps.toDouble(), 1e9 / refreshNs),
         )
     }
 
-    private val refreshList: List<Long> = recorder.refreshes.toList().sorted()
 
     /** The longest gap between refreshes that overlaps [from, to]. */
     private fun stallAround(from: Long, to: Long): Double? {
@@ -195,7 +241,6 @@ class Analysis(private val scenario: Scenario, private val run: ScenarioRunner.R
         return refreshList.zipWithNext().filter { (a, b) -> b >= from && a <= to }.maxOfOrNull { (a, b) -> (b - a) / 1e6 }
     }
 
-    private fun isExcused(ns: Long) = run.excused.any { ns in it }
 
     val cuts: List<Cut> = playsByLayer.flatMap { (layer, plays) ->
         plays.zipWithNext { prev, next ->
@@ -209,7 +254,7 @@ class Analysis(private val scenario: Scenario, private val run: ScenarioRunner.R
             val lateMs = firstNew?.let { (it - next.dueNs) / 1e6 }
             val extraFreeze = if (firstNew != null && isVideo(prev.assetId)) {
                 oldFrames.lastOrNull { it.shownNs < firstNew }?.let { lastOld ->
-                    val frameMs = 1000.0 / Media.sampleOf(prev.assetId).fps
+                    val frameMs = naturalHoldNs(Media.sampleOf(prev.assetId).fps) / 1e6
                     max(0.0, (firstNew - lastOld.shownNs) / 1e6 - frameMs)
                 }
             } else null
@@ -330,8 +375,6 @@ class Analysis(private val scenario: Scenario, private val run: ScenarioRunner.R
     }.map { (_, b) -> "${b.width}x${b.height} @ ${"%.2f".format(b.hz)} Hz" }
 
     // Gaps while the app was away or being rebuilt aren't stalls.
-    private val refreshGaps: List<Long> = refreshList.zipWithNext().filter { (a, b) -> !isExcused(a) && !isExcused(b) }.map { (a, b) -> b - a }
-    private val refreshNs: Double = refreshGaps.sorted().getOrNull(refreshGaps.size / 2)?.toDouble() ?: 16_666_667.0
 
     /** The numbers compared between runs; every one is better lower. A missing one wasn't measured. */
     val summary: Map<String, Double?> = buildMap {
@@ -359,6 +402,12 @@ class Analysis(private val scenario: Scenario, private val run: ScenarioRunner.R
         fun perMinute(values: List<Int?>) = if (minutes > 0 && values.any { it != null }) values.sumOf { it ?: 0 } / minutes else null
         put("stutters_per_min", perMinute(measured.map { it.stutters }))
         put("frame_gap_max_ms", measured.mapNotNull { it.maxGapMs }.maxOrNull())
+        // The share of the frames the display could have shown that it didn't, at the worst clip.
+        put("shown_fps_shortfall_max", measured.mapNotNull { c ->
+            val shown = c.shownFps ?: return@mapNotNull null
+            val showable = c.showableFps ?: return@mapNotNull null
+            max(0.0, 1 - shown / showable)
+        }.maxOrNull())
         put("not_shown_per_min", perMinute(measured.map { it.notShown }))
         put("decoder_dropped_per_min", perMinute(measured.map { it.dropped }))
         put("decoder_skipped_per_min", perMinute(measured.map { it.skipped }))
@@ -378,6 +427,9 @@ class Analysis(private val scenario: Scenario, private val run: ScenarioRunner.R
         const val PTS_RESTART_US = 500_000L
         /** A clip's first half second, where a cut's own losses fall. */
         const val START_NS = 500_000_000L
+
+        /** The least time on screen to judge a clip's speed by. */
+        const val SPEED_SPAN_NS = 2_000_000_000L
         /** How far either side of a cut its main-thread stall is looked for. */
         const val CUT_WINDOW_NS = 500_000_000L
     }

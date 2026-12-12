@@ -34,6 +34,7 @@ The scenarios also run as ordinary instrumented tests (`./gradlew :devicetest:co
 | --- | --- | --- |
 | `same_texture`, `same_surface` | one 1080p30 H.264 file, seven times | seamless |
 | `mixed_texture`, `mixed_surface` | a different codec, frame rate or size at every cut | seamless |
+| `high_fps_texture`, `high_fps_surface` | 60 fps H.264, HEVC and VP9, 50 fps H.264, and one 120 fps clip | seamless. Every clip has to play at its own speed and show at least 75% of the frames the display can show of it. The 120 fps clip may be refused instead, if no decoder declares it. |
 | `fast_texture`, `fast_surface` | one-second clips back to back | seamless |
 | `content_texture`, `content_surface` | images and a page between videos | |
 | `sound_texture`, `sound_surface` | clips with their sound on | |
@@ -125,6 +126,9 @@ From those, for every cut and clip:
 | skipped | frames of the new clip that never showed in its first half second, after the first one did |
 | stutters/min | times a frame stayed up longer than one and a half of its clip's frame durations, per minute of video, leaving out each clip's first half second |
 | unshown/min | frames sent to the screen that never showed, per minute of video, leaving out each clip's first half second |
+| fps shortfall | at the worst clip, the share of the frames the display could have shown of it that it didn't: 0 when a 60 fps clip shows 60 frames a second on a 60 Hz display |
+
+A clip with more frames a second than the display has refreshes, such as 60 fps on a 30 Hz mode or 120 fps on 60 Hz, can't show them all. The decoder may already skip some of them; of the frames it released, those the display had no refresh for aren't counted as unshown or skipped. A frame changes only at a refresh, so 50 fps on 60 Hz holds each frame for one or two refreshes: a stutter is a frame held at least half a refresh longer than its clip's natural hold.
 | dropped/min | frames the decoder dropped for arriving late, per minute of video |
 | UI stall | the longest the app's main thread went without a refresh within half a second of a cut, 95th percentile over the cuts. Whole-run jank isn't used: on SurfaceViews the window barely draws, so it says nothing about the video. |
 

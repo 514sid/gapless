@@ -28,6 +28,10 @@ class Scenarios {
 
     @Test fun mixed_surface() = check("mixed_surface")
 
+    @Test fun high_fps_texture() = check("high_fps_texture")
+
+    @Test fun high_fps_surface() = check("high_fps_surface")
+
     @Test fun fast_texture() = check("fast_texture")
 
     @Test fun fast_surface() = check("fast_surface")

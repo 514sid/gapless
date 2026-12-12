@@ -53,6 +53,7 @@ With no extra, the app plays `mixed`. The playlist in use, and whether 4K is on,
 | --- | --- |
 | `codecs` | Cuts between H.264, HEVC, VP9, AV1, 4K H.264, 4K HEVC 10-bit, MP3 audio and no audio |
 | `framerates` | 25, 30 and 60 fps back to back |
+| `high_framerates` | 60 fps H.264, HEVC and VP9, 50 fps H.264 and 120 fps H.264 back to back |
 | `fast` | Two 1-second clips, so a cut every second |
 | `audio` | AAC 48 kHz, MP3 44.1 kHz, Opus and no audio: sample rate and audio codec changes |
 | `images` | Every image format and size |

@@ -45,6 +45,7 @@ COLUMNS = [
     ("cut_skipped_frames_max", "skipped max", 0),
     ("stutters_per_min", "stutters/min", 1),
     ("not_shown_per_min", "unshown/min", 1),
+    ("shown_fps_shortfall_max", "fps shortfall", 2),
     ("decoder_dropped_per_min", "dropped/min", 1),
     ("cut_ui_stall_p95_ms", "UI stall p95", 0),
 ]
@@ -60,6 +61,8 @@ def margin(key, base):
         absolute = 1.0
     elif key.endswith("_per_min"):
         absolute = 3.0
+    elif key == "shown_fps_shortfall_max":
+        absolute = 0.1
     elif key == "pss_growth_kb":
         absolute = 10_000.0
     else:
@@ -104,6 +107,12 @@ def run_scenarios(args):
     """Runs the instrumentation, printing each scenario's outcome, and returns {name: status}."""
     cmd = ["shell", "am", "instrument", "-w", "-r"]
     if args.only:
+        # A name with no test method would be skipped by the runner without a word.
+        tests_file = os.path.join(ROOT, "devicetest/src/androidTest/kotlin/io/screenly/labs/gapless/devicetest/Scenarios.kt")
+        known = set(re.findall(r"@Test fun (\w+)\(", open(tests_file).read()))
+        unknown = [n for n in args.only.split(",") if n not in known]
+        if unknown:
+            sys.exit(f"no scenario test named {', '.join(unknown)}: add it to Scenarios.kt")
         cmd += ["-e", "class", ",".join(f"{TEST_CLASS}#{n}" for n in args.only.split(","))]
     else:
         cmd += ["-e", "class", TEST_CLASS]

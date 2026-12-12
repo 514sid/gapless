@@ -25,6 +25,38 @@
       "uri": "file:///android_asset/samples/h264_1080p25.mp4"
     },
     {
+      "id": "h264_1080p50",
+      "mimeType": "video/mp4",
+      "width": 1920,
+      "height": 1080,
+      "durationMs": 6000,
+      "uri": "file:///android_asset/samples/h264_1080p50.mp4"
+    },
+    {
+      "id": "hevc_1080p60",
+      "mimeType": "video/mp4",
+      "width": 1920,
+      "height": 1080,
+      "durationMs": 6000,
+      "uri": "file:///android_asset/samples/hevc_1080p60.mp4"
+    },
+    {
+      "id": "vp9_1080p60",
+      "mimeType": "video/webm",
+      "width": 1920,
+      "height": 1080,
+      "durationMs": 6000,
+      "uri": "file:///android_asset/samples/vp9_1080p60.webm"
+    },
+    {
+      "id": "h264_1080p120",
+      "mimeType": "video/mp4",
+      "width": 1920,
+      "height": 1080,
+      "durationMs": 6000,
+      "uri": "file:///android_asset/samples/h264_1080p120.mp4"
+    },
+    {
       "id": "h264_720p30_noaudio",
       "mimeType": "video/mp4",
       "width": 1280,
@@ -420,6 +452,12 @@
       "uri": "file:///android_asset/samples/web_sound.html"
     },
     {
+      "id": "web_video",
+      "mimeType": "text/html",
+      "durationMs": 6000,
+      "uri": "file:///android_asset/samples/web_video.html"
+    },
+    {
       "id": "web_ready_8s",
       "mimeType": "text/html",
       "durationMs": 6000,
@@ -628,6 +666,13 @@
       "h264_1080p30",
       "h264_1080p60"
     ],
+    "high_framerates": [
+      "h264_1080p60",
+      "hevc_1080p60",
+      "h264_1080p50",
+      "vp9_1080p60",
+      "h264_1080p120"
+    ],
     "fast": [
       "short_a_1s",
       "short_b_1s"
@@ -784,6 +829,10 @@
       "h264_1080p30",
       "h264_1080p60",
       "h264_1080p25",
+      "h264_1080p50",
+      "hevc_1080p60",
+      "vp9_1080p60",
+      "h264_1080p120",
       "h264_720p30_noaudio",
       "h264_720p30",
       "hevc_720p30",
@@ -833,6 +882,7 @@
       "web_script_check",
       "web_sound",
       "web_sound_muted",
+      "web_video",
       "web_ready_8s",
       "web_ready_never",
       "web_viewport_check",

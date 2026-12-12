@@ -86,6 +86,12 @@ VIDEOS = [
     dict(id="h264_1080p30", w=1920, h=1080, fps=30, vcodec="h264", audio="aac48"),
     dict(id="h264_1080p60", w=1920, h=1080, fps=60, vcodec="h264", audio="aac48"),
     dict(id="h264_1080p25", w=1920, h=1080, fps=25, vcodec="h264", audio="aac48"),
+    # High frame rates: 50 fps is the European broadcast rate, and 120 fps is more than any
+    # display on a signage player shows, so half its frames are dropped on purpose.
+    dict(id="h264_1080p50", w=1920, h=1080, fps=50, vcodec="h264", audio="aac48"),
+    dict(id="hevc_1080p60", w=1920, h=1080, fps=60, vcodec="hevc", audio="aac48"),
+    dict(id="vp9_1080p60", w=1920, h=1080, fps=60, vcodec="vp9", audio="opus", container="webm"),
+    dict(id="h264_1080p120", w=1920, h=1080, fps=120, vcodec="h264", audio="aac48"),
     dict(id="h264_720p30_noaudio", w=1280, h=720, fps=30, vcodec="h264", audio=None),
     dict(id="h264_720p30", w=1280, h=720, fps=30, vcodec="h264", audio="aac48"),
     dict(id="hevc_720p30", w=1280, h=720, fps=30, vcodec="hevc", audio="aac48"),
@@ -600,6 +606,8 @@ PLAYLISTS = {
     "codecs": ["h264_1080p30", "hevc_1080p30", "vp9_1080p30", "av1_1080p30", "h264_2160p30",
                "hevc_2160p30_10bit", "h264_1080p30_mp3", "h264_720p30_noaudio"],
     "framerates": ["h264_1080p25", "h264_1080p30", "h264_1080p60"],
+    "high_framerates": ["h264_1080p60", "hevc_1080p60", "h264_1080p50", "vp9_1080p60",
+                        "h264_1080p120"],
     "fast": ["short_a_1s", "short_b_1s"],
     "audio": ["h264_1080p30", "h264_1080p30_mp3", "vp9_1080p30", "h264_720p30_noaudio"],
     "images": [i["id"] for i in IMAGES],
