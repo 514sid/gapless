@@ -27,6 +27,7 @@ MANIFEST = os.path.join(ROOT, "app", "src", "main", "assets", "samples", "sample
 WARMUP_S = 600  # Memory trends skip the first ten minutes, while caches fill.
 
 LINE = re.compile(r"^(\d\d-\d\d) (\d\d:\d\d:\d\d\.\d+) ([VDIWEF])/([^(]+)\(\s*(\d+)\): (.*)$")
+LOG_SILENCE_S = 30  # at least twice the longest asset, so only a log with gaps has one
 STARTED = re.compile(r"Started: (\S+) \[[^\]]+\], began (-?\d+)ms before this event")
 LAYER = re.compile(r"^\[(\w+)\] (.*)$")  # "[left] Started: ..." with two layers
 SLOT_ERROR = re.compile(r"^Slot \d+ \(([^)]*)\): (ERROR_CODE_\w+)")
@@ -115,6 +116,8 @@ def summarize(run):
     fatal_at = None  # A FATAL EXCEPTION line waiting for the "Process:" line that names the app.
     starts = defaultdict(list)  # layer -> (start time, asset id)
     failures = defaultdict(list)  # layer -> times of errors, which hold the schedule up on purpose
+    ended = 0  # Ended lines: a complete log never has more of them than Started lines
+    player_lines = []  # times of the library's own lines, to find stretches the log lost
     log_path = os.path.join(run, "logcat.txt")
     # A log reader that outlives its run keeps appending whatever the device plays next. The run's
     # length is known from the script's own start and end lines, so the log is cut off there,
@@ -132,6 +135,9 @@ def summarize(run):
                 break
         tag = tag.strip()
         if tag == "GaplessPlayer":
+            player_lines.append(parse_time(day, clock, year))
+            if "Ended: " in msg:
+                ended += 1
             layer = ""
             named = LAYER.match(msg)
             if named:
@@ -195,6 +201,12 @@ def summarize(run):
     # The hold at a video cut: how long after a clip's scheduled end the next one began. Cuts with
     # a failure in between are left out: the schedule waits a second before skipping on purpose.
     # Each layer runs its own schedule, so a clip is followed by the next start in its own layer.
+    # The player logs every few seconds while it plays. A silence much longer than any asset means
+    # the device's log dropped lines (a small buffer, pruned in favour of chattier services), and a
+    # cut across it would read as a long hold.
+    longest = max((x.get("durationMs") or 0 for x in assets.values()), default=0) / 1000
+    silence_s = max(LOG_SILENCE_S, 2 * longest)
+    silences = [(a, b) for a, b in zip(player_lines, player_lines[1:]) if b - a > silence_s]
     holds = []
     for layer, layer_starts in starts.items():
         layer_starts.sort()
@@ -206,6 +218,8 @@ def summarize(run):
             if not asset or a0 in broken or a1 in broken or not asset["mimeType"].startswith("video/"):
                 continue
             if any(t0 < f < t1 for f in layer_failures):
+                continue
+            if any(a < t1 and b > t0 for a, b in silences):
                 continue
             hold = (t1 - t0) * 1000 - asset["durationMs"]
             if -500 < hold < 60_000:  # Outside that, playback was interrupted, not cut.
@@ -243,6 +257,12 @@ def summarize(run):
     p(f"- Crashes (FATAL EXCEPTION): {len(crashes)}" + (f", at {', '.join(crashes[:10])}" if crashes else ""))
     p(f"- ANRs: {anrs}; low-memory kills of the player process: {lmk_kills['player']}, "
       f"of the main process (launcher and watchdog): {lmk_kills['main']}")
+    lost = sum(b - a for a, b in silences)
+    if silences or ended > sum(started.values()):
+        p(f"- The device's log lost lines: {len(silences)} silences of the player over {silence_s:.0f} s, "
+          f"{lost / 60:.0f} minutes in all, and {ended} Ended lines against {sum(started.values())} Started. "
+          "Counts below are low, and cuts across a silence are left out of the holds. Raise the buffer "
+          "with `adb logcat -G 16M` (soak.sh does) and check `adb logcat -S` for pruning.")
     launch_failures = []
     if os.path.exists(events):
         launch_failures = [l.strip().split("launch failed: ", 1)[1] for l in open(events) if "launch failed: " in l]

@@ -26,6 +26,8 @@ IP=${SYNC_LEADER_IP:-}
 for d in "$LEADER" "$FOLLOWER"; do
     for tag in GaplessPlayer GaplessVideo GaplessSync; do adb -s "$d" shell setprop log.tag.$tag VERBOSE; done
     adb -s "$d" shell setprop log.tag.GaplessTimeline DEBUG
+    # A small log buffer loses the player's lines to chattier services; 16 MiB holds.
+    adb -s "$d" logcat -G 16M >/dev/null 2>&1
     adb -s "$d" logcat -c
 done
 echo "leader $LEADER ($IP), follower $FOLLOWER, $SECS s, extras: $*"

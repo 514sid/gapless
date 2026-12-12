@@ -94,8 +94,9 @@ What works:
 
 - Seamless cuts on TextureView and SurfaceView, about 40 ms late at the median and 200 ms at the 95th percentile. One-second clips on SurfaceView are slower, 148 ms at the median against 42 ms on TextureView.
 - Sound, two layers, layouts.
-- Synced playback with the MBOX below: pictures 7 ms apart at the median, 14 ms at worst, over a 90-second run.
-- Peak player memory about 120 to 130 MB.
+- An 8-hour soak on TextureView, muted, with the soak playlist: 5537 assets started with no crashes, ANRs, restarts, low-memory kills, hard cuts, lost decoders or stalls. Cuts 7 ms late at the median, 18 at the 95th percentile and 30 at the 99th. Player memory flat at 91 to 103 MB, with no climb in codecs or open files; the WebView renderer grew from 130 to 191 MB over 5 hours, then settled at about 175. Player CPU 53% of one core.
+- Synced playback ran with the MBOX below, but on different hardware, so the figures (7 ms apart at the median) say little about sync between like screens.
+- Peak player memory about 120 to 130 MB in the normal check.
 
 Known issues:
 
@@ -109,10 +110,12 @@ What works:
 
 - Seamless cuts on TextureView and SurfaceView, about 25 ms late at the median and under 100 ms at the 95th percentile everywhere.
 - Sound, two layers, layouts, synced playback.
+- An 8-hour soak on TextureView, muted, with the soak playlist: no crashes, ANRs, restarts, low-memory kills, hard cuts, lost decoders or stalls. Cuts 8 ms late at the median, and 28 ms at the 95th percentile in a 15-minute rerun with a larger log buffer. Available memory settled at about 2.45 GB after the first 2 hours. Native heap (17 to 21 MB) and the hardware codec process (14.5 to 17 MB) grew slowly, about 0.5 and 0.3 MB an hour; a 24-hour soak would show whether they level off. Player CPU 63% of one core.
 
 Known issues:
 
 - No AV1 decoder that handles 1080p, so AV1 clips are refused.
+- Its log buffer is 4 MiB, and the vendor codec and graphics services fill it, so Android pruned thousands of the player's own lines in a soak. The check scripts now raise it to 16 MiB; an app that reads its own logs on this box should do the same.
 - An earlier measurement found a video-to-video cut holding about 150 ms and dropping 3 frames ([#62](https://github.com/Screenly-Labs/gapless/issues/62)); the normal check above didn't show it.
 - The sample's check scripts couldn't read its memory figures.
 

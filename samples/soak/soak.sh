@@ -50,6 +50,9 @@ command -v caffeinate >/dev/null && caffeinate -i -w $$ &
 # Lets the sample app's watchdog reopen the player from the background after a kill.
 $A shell appops set $PKG SYSTEM_ALERT_WINDOW allow
 log "soak start: $HOURS h, sample every ${INTERVAL}s, device $SERIAL, playlist $PLAYLIST, extras: $EXTRAS"
+# A small log buffer loses lines: Android prunes the chattiest apps first, and vendor codec and
+# graphics services can push the player's own lines out. 16 MiB holds; devices that refuse keep theirs.
+$A logcat -G 16M >/dev/null 2>&1 || log "could not raise the log buffer: $($A logcat -g | head -1)"
 $A logcat -c
 launch
 # Give the player's process a moment to come up, so the first sample has one to measure.

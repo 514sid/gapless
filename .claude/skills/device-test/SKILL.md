@@ -124,6 +124,7 @@ Traps:
 
 ## Device traps
 
+- Some devices have a small log buffer (4 MiB on an Allwinner H616 box) that vendor services fill, and Android prunes the chattiest apps, the player included. A soak report then shows long holds and more Ended than Started lines. `soak.sh` and `sync.sh` raise the buffer to 16 MiB with `adb logcat -G 16M`, which lasts until a reboot; the soak report warns when the log has silences and leaves cuts across them out. `adb logcat -S` shows what was pruned.
 - Some devices drop debug logs. The scripts set `log.tag.GaplessPlayer` and `log.tag.GaplessVideo` to `VERBOSE` on each run. The setting is lost on reboot, so a device that reboots mid-soak logs less afterwards.
 - The device's shell does 32-bit arithmetic. Do the maths on the computer, not in `adb shell`.
 - `PlayerActivity` is single-instance: a new playlist or extra only takes effect with `am start -S`.

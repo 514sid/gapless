@@ -148,7 +148,17 @@ def run_scenarios(args):
                 stack = []
         elif line.startswith("INSTRUMENTATION_RESULT: shortMsg=") or line.startswith("INSTRUMENTATION_FAILED"):
             print(f"  instrumentation: {line}", flush=True)
+            # The test app died: the scenario it was in never reports a status of its own.
+            if test and test not in statuses:
+                statuses[test] = "error"
+                messages[test] = line.split("=", 1)[-1]
+                print(f"  {test}: error: {messages[test]}", flush=True)
     proc.wait()
+    if args.only:
+        for name in args.only.split(","):
+            if name not in statuses:
+                statuses[name] = "error"
+                messages[name] = "never ran: the test app stopped before it"
     return statuses, messages
 
 
@@ -210,7 +220,9 @@ def report(device, results, statuses, messages, baseline, baseline_path, changes
     title = f"{device['manufacturer']} {device['model']}"
     lines.append(f"# Playback scenarios on {title}")
     lines.append("")
-    if failed:
+    if not statuses:
+        verdict = "FAIL: no scenario ran"
+    elif failed:
         verdict = f"FAIL: {len(failed)} of {len(statuses)} scenarios broke"
     elif regressions and not published:
         verdict = f"REGRESSED: {len(regressions)} numbers worse than the baseline"
