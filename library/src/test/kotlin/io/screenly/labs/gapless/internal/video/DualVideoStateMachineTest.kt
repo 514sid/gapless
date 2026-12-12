@@ -250,6 +250,34 @@ class DualVideoStateMachineTest {
     }
 
     @Test
+    fun `a release that times out on the last retry fails the clip without starting it again`() {
+        val budget = DecoderBudget(2)
+        start(budget = budget)
+        val a = video("a")
+        playFirst(a)
+        val pa = playerOf(a)
+        // Media3 reports a release that outlasts its timeout from inside release().
+        every { pa.mock.release() } answers {
+            pa.released = true
+            pa.error(PlaybackException.ERROR_CODE_TIMEOUT)
+        }
+
+        pa.error(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED)
+        idle(1_010)
+        pa.error(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED)
+        idle(2_010)
+        pa.error(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED)
+        idle(3_010)
+
+        assertTrue(pa.released)
+        assertEquals("the clip is reported once", 1, errors.size)
+        val rebuilt = fakes.last()
+        assertTrue("the slot gets a new player", rebuilt !== pa)
+        assertEquals("but the failed clip isn't started on it", 0, rebuilt.prepares)
+        assertEquals("and no decoder is left uncounted", 0, budget.inUse)
+    }
+
+    @Test
     fun `damaged media gets one retry on a new player`() {
         start()
         playFirst(video("a"))

@@ -40,4 +40,25 @@ class PlaybackThreadTest {
         thread.join(5_000)
         assertFalse("quit ends the thread", thread.isAlive)
     }
+
+    @Test
+    fun `an error thrown on the thread is handed over too`() {
+        val crashes = CopyOnWriteArrayList<Throwable>()
+        val thread = PlaybackThread("test") { crashes += it }
+        val handler = Handler(thread.looper)
+        val after = CountDownLatch(1)
+        val posted = CountDownLatch(1)
+
+        handler.post { posted.await(5, TimeUnit.SECONDS) }
+        handler.post { throw OutOfMemoryError("no room") }
+        handler.post { after.countDown() }
+        posted.countDown()
+
+        assertTrue("a message posted after the error still runs", after.await(5, TimeUnit.SECONDS))
+        assertEquals(listOf("no room"), crashes.map { it.message })
+        assertTrue(thread.isAlive)
+
+        thread.quit()
+        thread.join(5_000)
+    }
 }

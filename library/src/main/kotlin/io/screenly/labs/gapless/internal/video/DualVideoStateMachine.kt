@@ -1295,8 +1295,14 @@ internal class DualVideoStateMachine(
         val position = old.currentPosition
         val playWhenReady = old.playWhenReady
         val volume = old.volume
+        val generation = slotGeneration[slot]
+        // A release that outlasts Media3's timeout reports ERROR_CODE_TIMEOUT from inside
+        // release(), and with no retries left that fails the slot: its decoder lease is given back
+        // and the slot cleared. The slot still needs a new player, but starting the clip on it
+        // would run a decoder nothing counts.
         old.release()
         val p = replacePlayer(slot)
+        if (slotGeneration[slot] != generation || items[slot]?.playbackId != item.playbackId) return
         p.volume = volume
         p.setAudioEnabled(item.volume > 0f)
         p.setMedia(item, position)

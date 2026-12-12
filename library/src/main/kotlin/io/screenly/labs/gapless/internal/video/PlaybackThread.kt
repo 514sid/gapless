@@ -5,7 +5,7 @@ import android.os.Process
 import java.util.concurrent.CountDownLatch
 
 /**
- * A thread for one ExoPlayer's playback work that survives an exception thrown on it.
+ * A thread for one ExoPlayer's playback work that survives anything thrown on it.
  *
  * ExoPlayer turns its own failures into player errors, but a part of Media3 that posts to the
  * playback thread by itself, such as the RTSP client, can throw past that. On ExoPlayer's own
@@ -34,7 +34,9 @@ internal class PlaybackThread(name: String, private val onCrash: (Throwable) -> 
             try {
                 Looper.loop()
                 return // quit() was called
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
+                // An Error too, such as OutOfMemoryError from a codec buffer: the thread ending
+                // would take the process with it, where the slot can be rebuilt instead.
                 onCrash(e)
             }
         }
