@@ -51,6 +51,10 @@ class Scenarios {
 
     @Test fun synced_texture() = check("synced_texture")
 
+    @Test fun synced_surface() = check("synced_surface")
+
+    @Test fun synced_mixed_surface() = check("synced_mixed_surface")
+
     @Test fun synced_reuse_texture() = check("synced_reuse_texture")
 
     @Quick

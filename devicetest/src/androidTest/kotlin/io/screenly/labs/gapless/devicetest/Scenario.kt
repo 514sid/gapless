@@ -340,6 +340,8 @@ data class Scenario(
             Scenario("short_cut_texture", texture, listOf(playlist(*Array(7) { "h264_1080p30" }, durationMs = 3_000)), videoCuts = seamless),
             // Each clip played ahead of time with a start time, as screens in step do.
             Scenario("synced_texture", texture, listOf(same()), synced = true, videoCuts = seamless),
+            Scenario("synced_surface", surface, listOf(same()), synced = true, videoCuts = seamless),
+            Scenario("synced_mixed_surface", surface, listOf(mixed()), synced = true, needs = setOf("hevc_1080p30", "vp9_1080p30")),
             Scenario("synced_reuse_texture", texture.copy(reuseDecoder = true), listOf(same()), synced = true, videoCuts = reused),
             // One decoder reused from clip to clip.
             Scenario("reuse_same_texture", texture.copy(reuseDecoder = true), listOf(same()), videoCuts = reused),

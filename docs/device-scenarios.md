@@ -40,7 +40,7 @@ The scenarios also run as ordinary instrumented tests (`./gradlew :devicetest:co
 | `sound_texture`, `sound_surface` | clips with their sound on | |
 | `unstaged_texture` | each clip played with nothing staged, loading at the cut | |
 | `short_cut_texture` | clips given a `durationMs` of 3 s, half their file | seamless |
-| `synced_texture`, `synced_reuse_texture` | each clip played 1.5 s ahead with its start time, as screens in step do | seamless, or queued or by seek with `reuseDecoder` |
+| `synced_texture`, `synced_reuse_texture`, `synced_surface`, `synced_mixed_surface` | each clip played when due, with that time as its start, as screens in step do | seamless, or queued or by seek with `reuseDecoder` |
 | `trigger_texture`, `trigger_surface`, `trigger_reuse_texture` | cuts at 40% of each clip, as a button would | seamless, or by seek with `reuseDecoder` |
 
 ### Decoders

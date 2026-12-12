@@ -225,8 +225,9 @@ class ScenarioRunner(private val scenario: Scenario) {
             val playFor = (Media.playsFor(current) * scenario.cutAt).toLong()
             val due = startedAt + playFor * 1_000_000
             if (scenario.synced) {
-                // Played ahead of time, with the time it is to start at.
-                delay(((due - System.nanoTime()) / 1_000_000 - SYNC_AHEAD_MS).coerceAtLeast(0))
+                // Played when due, with that time as the clip's zero. play() cuts at once, so a
+                // call ahead of time started the clip early and then seeked it back to its start.
+                delay(((due - System.nanoTime()) / 1_000_000).coerceAtLeast(0))
                 recorder.play(layer, next.id, due)
                 mark = events.value.size
                 controller.play(next, wallAtNano(due))
@@ -237,7 +238,7 @@ class ScenarioRunner(private val scenario: Scenario) {
                 controller.play(next)
             }
             val playedAt = System.nanoTime()
-            startedAt = awaitStart(next, CUT_TIMEOUT_MS + if (scenario.synced) SYNC_AHEAD_MS else 0, mark) ?: run {
+            startedAt = awaitStart(next, CUT_TIMEOUT_MS, mark) ?: run {
                 if (!failing(next) && !isExcused(playedAt)) problems += "${next.id} didn't start within $CUT_TIMEOUT_MS ms of being due"
                 System.nanoTime()
             }
@@ -298,8 +299,6 @@ class ScenarioRunner(private val scenario: Scenario) {
         const val CUT_TIMEOUT_MS = 8_000L
         /** How long after the app is back, or rebuilt, it has to be playing again. */
         const val RECOVER_MS = 3_000L
-        /** How early a synced play() is given its start time. */
-        const val SYNC_AHEAD_MS = 1_500L
         /** How early a layout is staged before it is played. */
         const val STAGE_AHEAD_MS = 1_500L
     }
