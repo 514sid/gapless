@@ -59,6 +59,14 @@ class Analysis(private val scenario: Scenario, private val run: ScenarioRunner.R
         val speed: Double? = null,
         /** The most frames a second the display could show of it: its rate, or the refresh rate if lower. */
         val showableFps: Double? = null,
+        /**
+         * The most frames in a row missing from the screen anywhere in the clip, its start
+         * included: released and dropped, or never released. A display slower than the clip
+         * drops some frames by design; those aren't counted.
+         */
+        val longestDropRun: Int? = null,
+        /** Times [BURST_FRAMES] or more frames in a row went missing: a hitch someone would see. */
+        val dropBursts: Int? = null,
     )
 
     data class Cut(
@@ -231,7 +239,27 @@ class Analysis(private val scenario: Scenario, private val run: ScenarioRunner.R
             speed = if (last.shownNs - first.shownNs < SPEED_SPAN_NS) null
             else (last.ptsUs - first.ptsUs) * 1_000.0 / (last.shownNs - first.shownNs),
             showableFps = min(fps.toDouble(), 1e9 / refreshNs),
+            longestDropRun = dropRuns(onScreen, fps).maxOrNull() ?: 0,
+            dropBursts = dropRuns(onScreen, fps).count { it >= BURST_FRAMES },
         )
+    }
+
+    /**
+     * For each pair of frames shown one after the other, how many of the clip's frames between
+     * them never showed, beyond those the display had no refresh for. Counted from presentation
+     * times, so frames the decoder never released count too. A jump of more than a second is a
+     * seek or a loop, and a pair inside an excused stretch is left out.
+     */
+    private fun dropRuns(shown: List<Frame>, fps: Int): List<Int> {
+        if (fps <= 0) return emptyList()
+        val frameUs = 1_000_000.0 / fps
+        // 120 fps on 60 Hz shows every second frame at best: one missing in two is the clip's own.
+        val naturalStep = max(1, ceil(fps * refreshNs / 1e9 - 0.05).toInt())
+        return shown.sortedBy { it.ptsUs }.zipWithNext().mapNotNull { (a, b) ->
+            val jump = b.ptsUs - a.ptsUs
+            if (jump <= 0 || jump > SEEK_US || isExcused(a.shownNs) || isExcused(b.shownNs)) return@mapNotNull null
+            max(0, (jump / frameUs).roundToInt() - naturalStep)
+        }
     }
 
 
@@ -409,6 +437,8 @@ class Analysis(private val scenario: Scenario, private val run: ScenarioRunner.R
             max(0.0, 1 - shown / showable)
         }.maxOrNull())
         put("not_shown_per_min", perMinute(measured.map { it.notShown }))
+        put("drop_run_max", measured.mapNotNull { it.longestDropRun }.maxOrNull()?.toDouble())
+        put("drop_bursts_per_min", perMinute(measured.map { it.dropBursts }))
         put("decoder_dropped_per_min", perMinute(measured.map { it.dropped }))
         put("decoder_skipped_per_min", perMinute(measured.map { it.skipped }))
         put("ui_gap_max_ms", refreshGaps.maxOrNull()?.let { it / 1e6 })
@@ -423,10 +453,16 @@ class Analysis(private val scenario: Scenario, private val run: ScenarioRunner.R
     val refreshHz: Double get() = 1e9 / refreshNs
 
     private companion object {
+        /** Frames in a row missing from the screen that make a visible hitch: 100 ms at 30 fps. */
+        const val BURST_FRAMES = 3
+
         /** How far a clip's presentation time has to go back to be the next clip's. */
         const val PTS_RESTART_US = 500_000L
         /** A clip's first half second, where a cut's own losses fall. */
         const val START_NS = 500_000_000L
+
+        /** A jump in presentation time this long is a seek or a loop, not frames dropped. */
+        const val SEEK_US = 1_000_000L
 
         /** The least time on screen to judge a clip's speed by. */
         const val SPEED_SPAN_NS = 2_000_000_000L

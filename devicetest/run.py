@@ -45,6 +45,8 @@ COLUMNS = [
     ("cut_skipped_frames_max", "skipped max", 0),
     ("stutters_per_min", "stutters/min", 1),
     ("not_shown_per_min", "unshown/min", 1),
+    ("drop_run_max", "drop run max", 0),
+    ("drop_bursts_per_min", "bursts/min", 1),
     ("shown_fps_shortfall_max", "fps shortfall", 2),
     ("decoder_dropped_per_min", "dropped/min", 1),
     ("cut_ui_stall_p95_ms", "UI stall p95", 0),
@@ -59,6 +61,8 @@ def margin(key, base):
         absolute = 34.0 if ("p95" in key or "max" in key) else 17.0
     elif key.startswith("cut_lost_frames") or key.startswith("cut_skipped_frames"):
         absolute = 1.0
+    elif key == "drop_run_max":
+        absolute = 2.0
     elif key.endswith("_per_min"):
         absolute = 3.0
     elif key == "shown_fps_shortfall_max":

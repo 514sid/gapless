@@ -126,6 +126,8 @@ From those, for every cut and clip:
 | skipped | frames of the new clip that never showed in its first half second, after the first one did |
 | stutters/min | times a frame stayed up longer than one and a half of its clip's frame durations, per minute of video, leaving out each clip's first half second |
 | unshown/min | frames sent to the screen that never showed, per minute of video, leaving out each clip's first half second |
+| drop run max | the most frames in a row missing from the screen in any clip, its start included, beyond those the display had no refresh for |
+| bursts/min | times 3 or more frames in a row went missing, per minute of video: a hitch someone watching would see, which scattered single frames aren't |
 | fps shortfall | at the worst clip, the share of the frames the display could have shown of it that it didn't: 0 when a 60 fps clip shows 60 frames a second on a 60 Hz display |
 
 A clip with more frames a second than the display has refreshes, such as 60 fps on a 30 Hz mode or 120 fps on 60 Hz, can't show them all. The decoder may already skip some of them; of the frames it released, those the display had no refresh for aren't counted as unshown or skipped. A frame changes only at a refresh, so 50 fps on 60 Hz holds each frame for one or two refreshes: a stutter is a frame held at least half a refresh longer than its clip's natural hold.
