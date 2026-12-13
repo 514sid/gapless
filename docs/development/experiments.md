@@ -188,3 +188,17 @@ Some decoders show a green frame when they draw before their first full picture.
 A VP9 WebM with alpha and an HEVC file with alpha (Apple's format, from VideoToolbox) were played as video assets with a transparent `backgroundColor`, in a layer over a page, on the Xiaomi stick. Both covered the page with the whole frame on TextureView and on SurfaceView: the decoders drop the alpha plane. The HEVC file also failed to open as a second decoder on TextureView, so the engine switched that layer to hard cuts. The same VP9 file in a `<video>` tag inside a see-through page showed over the page as intended.
 
 Native alpha would need the colour and the alpha in one opaque frame (stacked one above the other), composited in GL into a TextureView that isn't opaque. That is engine work for a niche the WebView already covers, so it wasn't started. Media3 tracks alpha support in androidx/media#1388.
+
+## A video's own timeline, and joining it late
+
+Kept. A `GaplessTimeline` on a video keeps it to the shared clock wherever it plays, and a looping one wraps on its length. Measured on two TCL TVs on TextureView, one clip looping on a timeline started with the session, with the second TV restarted twice mid-loop.
+
+The first build only prepared a late joiner at its timeline position. That was 4 to 5 s stale by the time the clip showed, because the TV took that long from the call to the first frame, and the clip seeked once it was playing: a visible jump. Seeking the clip, still hidden, onto its timeline just before it's shown fixed it:
+
+| | Off the timeline when first measured | In step (under 10 ms) after |
+| --- | --- | --- |
+| Prepared at the position only | 4.0 to 4.4 s, then a seek | 10 to 12 s |
+| Placed again just before it's shown | 32 to 353 ms | 4 to 7 s |
+
+The remaining few hundred milliseconds is how long the seek took on that TV; the timeline's speed change closes it. The TV that never restarted stayed within 5 ms through every wrap of the 6 s loop.
+

@@ -6,6 +6,7 @@ import io.screenly.labs.gapless.ExperimentalGaplessApi
 import io.screenly.labs.gapless.GaplessClock
 import io.screenly.labs.gapless.GaplessController
 import io.screenly.labs.gapless.GaplessEvent
+import io.screenly.labs.gapless.GaplessTimeline
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -36,6 +37,8 @@ import java.util.Locale
  * samples/sync/compare.py lines two devices' logs up.
  *
  * @param lateMs Cuts this much after each slot starts, to test how a late device catches up.
+ * @param wall Plays only the playlist's first video, looping on a timeline that starts with the
+ *   session, as a video wall would: a device that joins late starts mid-loop.
  * @param layer The layer the schedule plays in. Only that layer's events move it, so two runners
  *   can share one [controller], each with its own layer.
  */
@@ -46,6 +49,7 @@ class SyncedRunner(
     private val anchor: Boolean = true,
     private val lateMs: Long = 0,
     private val layer: Int = 0,
+    private val wall: Boolean = false,
     val controller: GaplessController =
         GaplessController(scope = scope, preloadMs = 3_000, clock = GaplessClock { sync.now() }),
     private val resolve: (List<String>) -> List<SampleItem>?,
@@ -77,9 +81,21 @@ class SyncedRunner(
                     _status.value = "can't play the leader's playlist"
                     return@collectLatest
                 }
-                play(session, items)
+                if (wall) playWall(session, items) else play(session, items)
             }
         }
+    }
+
+    private fun playWall(session: SyncSession, items: List<SampleItem>) {
+        val item = items.firstOrNull { it.asset is GaplessAsset.Video } ?: return
+        val video = (item.asset as GaplessAsset.Video).copy(
+            durationMs = item.durationMs,
+            timeline = GaplessTimeline(session.startMs, loop = true),
+        )
+        Log.i(TAG, "${if (sync.isLeader) "Leader" else "Follower"} plays ${video.id} looping from ${session.startMs}, " +
+            "${sync.now() - session.startMs}ms in")
+        _status.value = "looping ${video.id}"
+        controller.play(video)
     }
 
     private suspend fun play(session: SyncSession, items: List<SampleItem>) {

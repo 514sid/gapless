@@ -83,6 +83,7 @@ class PlayerActivity : ComponentActivity() {
         const val EXTRA_SYNC = "sync"
         const val EXTRA_ANCHOR = "anchor"
         const val EXTRA_LATE_MS = "lateMs"
+        const val EXTRA_WALL = "wall"
         const val EXTRA_SCRIPTS = "scripts"
         const val EXTRA_FIT = "fit"
         const val EXTRA_BACKGROUND = "background"
@@ -303,7 +304,8 @@ class PlayerActivity : ComponentActivity() {
         val layers = intent.getIntExtra(EXTRA_LAYERS, 1).coerceIn(1, 2)
         val volume2 = intent.getFloatExtra(EXTRA_VOLUME2, 0f)
         // The leader's list as is: filtering it here could leave this device on a different schedule.
-        val runner = SyncedRunner(lifecycleScope, sync, anchor, lateMs) { ids ->
+        val wall = intent.getBooleanExtra(EXTRA_WALL, false)
+        val runner = SyncedRunner(lifecycleScope, sync, anchor, lateMs, wall = wall) { ids ->
             val items = manifest.items(ids, volume, allowUhd = true)
             if (layers == 1) items else items?.map { it.placed(GaplessPlacement(width = 0.5f), layer = 0) }
         }

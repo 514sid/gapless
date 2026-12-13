@@ -3,6 +3,7 @@ package io.screenly.labs.gapless.internal.video
 import android.os.Handler
 import android.os.SystemClock
 import android.util.Log
+import androidx.media3.common.C
 import androidx.media3.common.Player
 import io.screenly.labs.gapless.internal.PlaybackItem
 
@@ -79,11 +80,11 @@ internal class TimelineSync(
 
         val now = SystemClock.elapsedRealtime()
         val position = p.currentPosition
-        val expected = timeline.expectedPositionMs()
+        val expected = timeline.expectedPositionMs(p.duration.takeIf { it != C.TIME_UNSET } ?: 0L)
         val speed = p.playbackParameters.speed
         val canSeek = now - lastSeekAt >= TimelineKeeper.SEEK_COOLDOWN_MS
         val maxSpeedUp = if (speedUpBlocked) 0f else TimelineKeeper.maxSpeedUpFor(p.videoFormat?.frameRate ?: 0f)
-        when (val correction = TimelineKeeper.correct(position, expected, p.duration, speed, canSeek, maxSpeedUp)) {
+        when (val correction = TimelineKeeper.correct(position, expected, p.duration, speed, canSeek, maxSpeedUp, timeline.loop)) {
             is TimelineKeeper.Correction.Speed -> p.setPlaybackSpeed(correction.speed)
             is TimelineKeeper.Correction.Seek -> {
                 Log.w(VIDEO_TAG, "Slot $slot (${item.assetId}): ${position - expected}ms off its timeline; seeking")

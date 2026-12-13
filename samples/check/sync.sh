@@ -34,8 +34,8 @@ done
 echo "leader $LEADER ($IP), follower $FOLLOWER, $SECS s, extras: $*"
 adb -s "$LEADER" shell am start -S -n $PKG/.MainActivity --es sync leader "$@" >/dev/null
 sleep 3
-# SYNC_FOLLOWER_EXTRAS go to the follower only, for comparing two video paths or delays.
-adb -s "$FOLLOWER" shell am start -S -n $PKG/.MainActivity --es sync "$IP" "$@" $SYNC_FOLLOWER_EXTRAS >/dev/null
+# SYNC_FOLLOWER_EXTRAS go to the follower only, for comparing two video paths.
+adb -s "$FOLLOWER" shell am start -S -n $PKG/.MainActivity --es sync "$IP" "$@" ${SYNC_FOLLOWER_EXTRAS:-} >/dev/null
 sleep $((SECS + 12))
 
 for n in leader follower; do

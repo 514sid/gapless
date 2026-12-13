@@ -175,7 +175,7 @@ The clock sync and the schedule are the sample app's own code, an example of wha
 
 Synced mode also takes `--ez surface true`, `--ei decoders N`, `--ez rejectOverLimit true` and `--ei layers 2`, given to every device. With two layers the playlist plays in the left half, and again in the right half one asset ahead and muted (`--ef volume2 1` unmutes it), each layer on the shared schedule. The second layer's slots are logged with `layer=1` in front, which `compare.py` would mix up with the first layer's, so split the log first: `grep -v "layer=1 slot"` for the first layer and `grep "layer=1 slot"` for the second.
 
-Two more extras are for testing it. `--ez anchor false` plays the videos without start times, for comparison. `--ei lateMs 150` makes a device cut that much after each slot starts, to see it catch up. To measure how far apart the pictures are during clips, not only at the cuts, turn on the library's timeline log on each device before starting:
+Three more extras are for testing it. `--ez anchor false` plays the videos without start times, for comparison. `--ei lateMs 150` makes a device cut that much after each slot starts, to see it catch up. `--ez wall true` plays only the playlist's first video, looping on a timeline (`GaplessTimeline`) that starts with the session, like a video wall: a device started later joins mid-loop. To measure how far apart the pictures are during clips, not only at the cuts, turn on the library's timeline log on each device before starting:
 
 ```sh
 adb -s <device> shell setprop log.tag.GaplessTimeline DEBUG

@@ -466,7 +466,10 @@ public class GaplessController(
             is Intent.Start -> handleStart(intent.asset, intent.cutId)
             is Intent.PrepareNext -> when {
                 // Kept by the layout's play: nothing to stage, and it can be shown now.
-                intent.keepIfShown && isShowing(intent.asset) -> eventSink.tryEmit(GaplessEvent.Ready(intent.asset, 0L))
+                intent.keepIfShown && isShowing(intent.asset) -> {
+                    retime(intent.asset)
+                    eventSink.tryEmit(GaplessEvent.Ready(intent.asset, 0L))
+                }
                 else -> stagePrepare(intent.asset, announceReady = true)
             }
             is Intent.Play -> {
@@ -658,7 +661,10 @@ public class GaplessController(
     private fun handleGroupStage(asset: GaplessAsset): Staged {
         // The same as what is on screen: it stays. Anything that differs, its placement included,
         // makes it a new item that is loaded and cut to like any other.
-        if (isShowing(asset)) return Staged(null)
+        if (isShowing(asset)) {
+            retime(asset)
+            return Staged(null)
+        }
         val staged = stagedItemFor(asset)
         if (staged == null) {
             // A cut of this layer's own that is still waiting gives way to the group's.
@@ -884,9 +890,34 @@ public class GaplessController(
         showTimeoutJob = null
     }
 
-    /** Puts a video on [clock]'s timeline from [startAtMs]; null plays it unanchored. */
+    /**
+     * Puts a video on [clock]'s timeline from [startAtMs]; null plays it unanchored. A video whose
+     * asset has a timeline of its own keeps that one.
+     */
     private fun PlaybackItem.anchor(startAtMs: Long?) {
-        if (this is PlaybackItem.Video) timeline = startAtMs?.let { VideoTimeline(clock, it) }
+        if (this is PlaybackItem.Video && !hasAssetTimeline) timeline = startAtMs?.let { VideoTimeline(clock, it) }
+    }
+
+    /**
+     * Gives a video item [asset]'s own timeline, if it has one, and starts it where that timeline
+     * will be once the clip is ready to show: a screen that joins late starts mid-clip.
+     */
+    private fun PlaybackItem.Video.followTimelineOf(asset: GaplessAsset.Video) {
+        val own = asset.timeline ?: return
+        timeline = VideoTimeline(clock, own.startAtMs, own.loop)
+        hasAssetTimeline = true
+        val position = timeline!!.expectedPositionAt(clock.nowMs() + JOIN_AHEAD_MS, asset.durationMs ?: 0L)
+        if (position > 0) startPositionMs = position
+    }
+
+    /** A video on screen kept by a layout that stated its timeline again takes the new one. */
+    private fun retime(asset: GaplessAsset) {
+        val own = (asset as? GaplessAsset.Video)?.timeline ?: return
+        val item = currentItem as? PlaybackItem.Video ?: return
+        if (item.timeline?.startAtMs != own.startAtMs || item.timeline?.loop != own.loop) {
+            item.timeline = VideoTimeline(clock, own.startAtMs, own.loop)
+            item.hasAssetTimeline = true
+        }
     }
 
     /** The item [assetForId] finds the asset of. */
@@ -955,7 +986,7 @@ public class GaplessController(
                 framing = framing,
                 requestHeaders = g.requestHeaders,
                 rtspOverTcp = g.rtspTransport == GaplessRtspTransport.Tcp,
-            )
+            ).also { it.followTimelineOf(g) }
             is GaplessAsset.Image -> PlaybackItem.Image(
                 model = g.uri,
                 framing = framing,
@@ -994,6 +1025,12 @@ public class GaplessController(
     }
 
     private companion object {
+        /**
+         * A video joining its timeline late is prepared where the timeline will be this long from
+         * now, about what preparing and cutting to it takes; the timeline closes what's left.
+         */
+        const val JOIN_AHEAD_MS = 300L
+
         const val READY_POLL_MS = 16L // a frame at 60 Hz: the cut follows readiness by at most that
         // Ready needs no frame precision, and a staged clip a hard cut defers isn't ready until its
         // cut, so this may run for a whole clip: keep the main-thread checks few.

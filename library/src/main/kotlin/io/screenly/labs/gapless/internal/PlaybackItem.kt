@@ -32,8 +32,11 @@ internal sealed class PlaybackItem {
         /** An RTSP stream's video comes over TCP from the start, with no attempt at UDP first. */
         val rtspOverTcp: Boolean = false,
     ) : PlaybackItem() {
-        /** Set at play time when the host gave a start time; null plays unanchored. */
+        /** The asset's own timeline, or one set at play time from a start time; null plays unanchored. */
         @Volatile var timeline: VideoTimeline? = null
+
+        /** [timeline] is the asset's own, which a start time given to play doesn't replace. */
+        var hasAssetTimeline = false
 
         /** Where the clip starts, for one resumed on new players; null for its beginning. */
         @Volatile var startPositionMs: Long? = null

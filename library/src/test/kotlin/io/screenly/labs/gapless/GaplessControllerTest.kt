@@ -877,6 +877,111 @@ class GaplessControllerTest {
         assertEquals(due, committedAt(h, GaplessAsset.Image("k", "third.jpg"), due), "committed on time")
     }
 
+    // A video's own timeline
+
+    private fun timed(id: String, startAtMs: Long, loop: Boolean = false, durationMs: Long? = null) =
+        video(id).copy(timeline = GaplessTimeline(startAtMs, loop), durationMs = durationMs)
+
+    @Test
+    fun `a video with its own timeline is kept to it through a plain play`() = runTest {
+        val clock = GaplessClock { 50_000L }
+        val h = Harness(this, clock = clock)
+        runCurrent()
+        h.controller.start(video("a"))
+        settle()
+
+        h.controller.play(timed("b", startAtMs = 49_000L))
+        settle()
+
+        val item = h.plays.last() as PlaybackItem.Video
+        assertEquals(49_000L, item.timeline?.startAtMs)
+        assertSame(clock, item.timeline?.clock)
+    }
+
+    @Test
+    fun `a video with its own timeline is kept to it in a layout`() = runTest {
+        val h = Harness(this, clock = GaplessClock { 50_000L })
+        runCurrent()
+        h.controller.start(video("a"))
+        settle()
+
+        h.controller.play(listOf(timed("b", startAtMs = 49_000L)))
+        settle()
+
+        assertEquals(49_000L, (h.plays.last() as PlaybackItem.Video).timeline?.startAtMs)
+    }
+
+    @Test
+    fun `a start time given to play doesn't replace a video's own timeline`() = runTest {
+        val h = Harness(this, clock = GaplessClock { 50_000L })
+        runCurrent()
+        h.controller.start(video("a"))
+        settle()
+
+        h.controller.play(timed("b", startAtMs = 49_000L), startAtMs = 10_000L)
+        settle()
+
+        assertEquals(49_000L, (h.plays.last() as PlaybackItem.Video).timeline?.startAtMs)
+    }
+
+    @Test
+    fun `a video joining its timeline late is prepared mid-clip`() = runTest {
+        val h = Harness(this, clock = GaplessClock { 50_000L })
+        runCurrent()
+        h.controller.start(video("a"))
+        settle()
+
+        h.controller.prepareNext(timed("b", startAtMs = 40_000L))
+        runCurrent()
+
+        assertEquals(10_300L, (h.lastPrepared() as PlaybackItem.Video).startPositionMs)
+    }
+
+    @Test
+    fun `a looping video joining late is prepared at its place in the loop`() = runTest {
+        val h = Harness(this, clock = GaplessClock { 50_000L })
+        runCurrent()
+        h.controller.start(video("a"))
+        settle()
+
+        h.controller.prepareNext(timed("b", startAtMs = 20_000L, loop = true, durationMs = 8_000L))
+        runCurrent()
+
+        // 30.3 s after its start, in an 8 s loop.
+        assertEquals(6_300L, (h.lastPrepared() as PlaybackItem.Video).startPositionMs)
+    }
+
+    @Test
+    fun `a video whose timeline starts ahead is prepared at its beginning`() = runTest {
+        val h = Harness(this, clock = GaplessClock { 50_000L })
+        runCurrent()
+        h.controller.start(video("a"))
+        settle()
+
+        h.controller.prepareNext(timed("b", startAtMs = 60_000L))
+        runCurrent()
+
+        assertNull((h.lastPrepared() as PlaybackItem.Video).startPositionMs)
+    }
+
+    @Test
+    fun `a layout that states a kept video's timeline again keeps it and takes the new timeline`() = runTest {
+        val h = Harness(this, clock = GaplessClock { 50_000L })
+        runCurrent()
+        h.controller.start(timed("a", startAtMs = 49_000L))
+        settle()
+        val prepares = h.prepares.size
+        val shown = h.plays.last() as PlaybackItem.Video
+
+        h.controller.play(listOf(timed("a", startAtMs = 45_000L, loop = true)))
+        settle()
+
+        assertEquals(prepares, h.prepares.size, "not loaded again")
+        assertSame(shown, h.plays.last())
+        assertEquals(45_000L, shown.timeline?.startAtMs)
+        assertTrue(shown.timeline?.loop == true)
+    }
+
     @Test
     fun `a play called while another waits for its start time replaces it`() = runTest {
         val h = Harness(this, clock = GaplessClock { testScheduler.currentTime })

@@ -339,6 +339,8 @@ internal class DualVideoStateMachine(
         // both at once.
         if (playing.requestHeaders != item.requestHeaders) return false
         if ((playing.volume <= 0f) != (item.volume <= 0f)) return false
+        // A looping clip repeats its whole player, so it can't share one with another clip.
+        if (playing.timeline?.loop == true || item.timeline?.loop == true) return false
         val p = players[slot]
         // An ended player doesn't move on by itself; the clip takes the other slot.
         return p.playbackState != Player.STATE_IDLE && p.playbackState != Player.STATE_ENDED
@@ -455,6 +457,8 @@ internal class DualVideoStateMachine(
         p.setPlaybackSpeed(1f)
         setTracksOff(slot, false)
         p.setMedia(item, item.startPositionMs)
+        // A clip looping on its timeline repeats in its own player, on its own decoder.
+        p.repeatMode = if (item.timeline?.loop == true) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
         p.playWhenReady = false
 
         // With nothing playing here this clip is the one about to be on screen, so it counts as
@@ -599,7 +603,8 @@ internal class DualVideoStateMachine(
         // Before the clip starts, so that the first frame released, which reports the start, is
         // one on the screen. A parked clip gets the surface once the outgoing one has let go.
         surfaces.clearStill(target)
-        val startsOver = !deferred[target] && surfaces.give(target)
+        val placed = placeOnTimeline(target, item)
+        val startsOver = (!deferred[target] && surfaces.give(target)) || placed
         p.volume = item.volume
         // A parked clip has no tracks to render, so it is ready at once and its clock would run
         // while hardCut() rebinds the views and opens its decoder: the frames due by then would be
@@ -636,6 +641,32 @@ internal class DualVideoStateMachine(
         surfaces.settle(target)
         syncViews()
         releaseSlot(old)
+    }
+
+    /**
+     * Seeks [slot]'s clip, still hidden, to where its timeline will be shortly, if it's far from
+     * there: one prepared well before its cut, or for a screen joining late, would otherwise show
+     * the wrong frames and then jump. The cut waits for the seek; the timeline closes what's left.
+     * Whether it seeked.
+     */
+    private fun placeOnTimeline(slot: Int, item: PlaybackItem.Video): Boolean {
+        val timeline = item.timeline ?: return false
+        if (deferred[slot]) return false
+        val p = players[slot]
+        val duration = p.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: (item.durationMs ?: 0L)
+        val expected = timeline.expectedPositionAt(timeline.clock.nowMs() + PLACE_AHEAD_MS, duration)
+        if (expected < 0) return false
+        var error = p.currentPosition - expected
+        if (timeline.loop && duration > 0) {
+            error = Math.floorMod(error, duration)
+            if (error > duration / 2) error -= duration
+        } else if (duration > 0 && expected >= duration - TimelineKeeper.SEEK_END_MARGIN_MS) {
+            return false
+        }
+        if (abs(error) < TimelineKeeper.SEEK_ERROR_MS) return false
+        Log.i(VIDEO_TAG, "Slot $slot (${item.assetId}): ${error}ms off its timeline before it's shown; seeking to ${expected}ms")
+        p.seekTo(expected)
+        return true
     }
 
     /**
@@ -1510,6 +1541,9 @@ internal class DualVideoStateMachine(
         const val FRAMES_BEFORE_START_REPORT = 3
 
         const val SURFACE_HOLD_MS = 500L
+
+        /** A clip placed on its timeline before it's shown is placed where it'll be this long after. */
+        const val PLACE_AHEAD_MS = 100L
         const val CUT_RETRY_DELAY_MS = 150L
         const val SHAPE_TOLERANCE = 0.02f
         const val FIRST_FRAME_TIMEOUT_MS = 5_000L

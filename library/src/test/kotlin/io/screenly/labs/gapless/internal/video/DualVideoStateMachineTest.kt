@@ -1881,6 +1881,47 @@ class DualVideoStateMachineTest {
     }
 
     @Test
+    fun `a staged clip whose timeline moved on while it waited is placed on it before it's shown`() {
+        start()
+        playFirst(video("a"))
+        val b = video("b")
+        b.timeline = VideoTimeline(clock, 0L)
+        engine.prepare(b)
+        val pb = playerOf(b)
+        pb.firstFrame()
+
+        clockNow = 5_000
+        engine.play(b)
+
+        assertEquals(listOf(5_100L), pb.seeks)
+    }
+
+    @Test
+    fun `a looping staged clip is placed at its place in the loop, and one near it isn't moved`() {
+        start()
+        playFirst(video("a"))
+        val b = video("b")
+        b.timeline = VideoTimeline(clock, 0L, loop = true)
+        engine.prepare(b)
+        val pb = playerOf(b)
+        pb.duration = 6_000
+        pb.firstFrame()
+
+        clockNow = 20_000
+        engine.play(b)
+        assertEquals(listOf(2_100L), pb.seeks)
+
+        val c = video("c")
+        c.timeline = VideoTimeline(clock, 20_000L)
+        engine.prepare(c)
+        val pc = playerOf(c)
+        pc.firstFrame()
+        clockNow = 20_200
+        engine.play(c)
+        assertTrue(pc.seeks.isEmpty())
+    }
+
+    @Test
     fun `a clip without a timeline is never corrected`() {
         start()
         val a = video("a")

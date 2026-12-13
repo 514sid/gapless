@@ -34,6 +34,8 @@ For a video wall or screens side by side playing to one schedule (`play(asset, s
 
 Call `play` a few hundred milliseconds before each slot, with the slot's start time, and stage the asset well before that: the library holds the cut until the start time, for images and pages as well as video, and cuts to an image or page slightly early so it appears on time. A call at the start time itself is already late by however long the call took to arrive.
 
+For a clip that should always be at the same place for a given time of day, such as one looping on a wall, give the video its own `timeline` (`GaplessTimeline`) instead. It's kept to that timeline wherever it plays, layouts included, and a screen that restarts or joins late shows the clip where the others are rather than from its beginning. Give the clip's `durationMs` with `loop = true`. On two TCL TVs, a TV restarted mid-loop came up 30 to 350 ms behind the other and was within 10 ms of it about 7 seconds later.
+
 ## Two decoders or one
 
 A seamless cut needs two decoders at once: the one playing, and the one with the next clip staged on its first frame. Most sticks and boxes manage it. Some low-end TVs don't, and some open a second decoder that then misbehaves.

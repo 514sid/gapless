@@ -52,6 +52,8 @@ internal object TimelineKeeper {
      * @param speed The speed it plays at now.
      * @param canSeek False while a recent seek is still cooling down.
      * @param maxSpeedUp How much faster than normal the clip may play; see [maxSpeedUpFor].
+     * @param loop The clip repeats on its timeline: positions are on a circle of [durationMs], so a
+     * clip just past its end and one just before it are close, and a seek can go anywhere in it.
      */
     fun correct(
         positionMs: Long,
@@ -60,12 +62,18 @@ internal object TimelineKeeper {
         speed: Float,
         canSeek: Boolean,
         maxSpeedUp: Float = MAX_SPEED_CHANGE,
+        loop: Boolean = false,
     ): Correction {
         // Before its start time the clip should not be playing at all; nothing useful to do.
         if (expectedMs < 0) return speedTo(1f, speed)
-        val error = positionMs - expectedMs
+        val looping = loop && durationMs != C.TIME_UNSET && durationMs > 0
+        var error = positionMs - expectedMs
+        if (looping) {
+            error = Math.floorMod(error, durationMs)
+            if (error > durationMs / 2) error -= durationMs
+        }
         if (abs(error) >= SEEK_ERROR_MS) {
-            val fitsInClip = durationMs == C.TIME_UNSET || expectedMs < durationMs - SEEK_END_MARGIN_MS
+            val fitsInClip = looping || durationMs == C.TIME_UNSET || expectedMs < durationMs - SEEK_END_MARGIN_MS
             if (canSeek && fitsInClip) return Correction.Seek(expectedMs)
         }
         val target = if (abs(error) <= DEADBAND_MS) {

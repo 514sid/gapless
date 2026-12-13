@@ -837,6 +837,34 @@ is cut at its start time, and then kept on that timeline while it plays:
 Images and web pages only need the cut on time. Clips played without a start time, and every
 clip on a controller without a clock, play exactly as before.
 
+#### A video's own timeline
+
+A start time given to `play` belongs to that cut. A video can instead carry its own, which keeps
+it to the shared clock wherever it plays: through `play`, `start` or a layout's `play(list)`,
+where no start time can be given:
+
+```kotlin
+val wall = GaplessAsset.Video(
+    id = "wall-loop",
+    uri = "file:///sdcard/wall.mp4",
+    durationMs = 30_000,
+    timeline = GaplessTimeline(startAtMs = scheduleStart, loop = true),
+)
+manager.play(listOf(wall, ticker))   // the wall stays on the shared clock; the ticker plays freely
+```
+
+At any moment such a clip should be at the time since `startAtMs`, and with `loop` that time
+modulo its length, so every screen shows the same frame however long ago it started. A screen
+that joins late, after a restart or a lost connection, prepares the clip at that position
+instead of from its beginning. Give `durationMs` with `loop`, so the position can be worked out
+before the clip's own length is known. A looping clip repeats in its own player and isn't queued
+with `reuseDecoder`.
+
+The timeline isn't part of what makes two assets the same: a layout that states a kept clip's
+timeline again keeps the clip on screen and takes the new timeline. A start time given to `play`
+doesn't replace a video's own timeline. `GaplessTimeline` is experimental like the rest of synced
+playback, but carries no opt-in marker.
+
 Screens in step should use the same video path and the same hardware. On two TCL TVs of one
 model, video was 4 ms apart at the median on TextureView, and looser on SurfaceView; with one on
 each path the SurfaceView screen's reported timing ran 25 to 45 ms behind.

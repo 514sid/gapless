@@ -89,4 +89,24 @@ class TimelineKeeperTest {
         assertEquals(Correction.None, correct(position = 0, expected = -200))
         assertEquals(1f, speedOf(correct(position = 0, expected = -200, speed = 1.02f)))
     }
+
+    @Test
+    fun `a looping clip just past its end is close to one just before it`() {
+        // At 9.9 s of a 10 s loop that should be at 0.1 s: 200 ms behind, not 9.8 s ahead.
+        val c = TimelineKeeper.correct(9_900, 100, 10_000, 1f, canSeek = true, loop = true)
+        assertTrue(speedOf(c) > 1f)
+    }
+
+    @Test
+    fun `a looping clip far off seeks even near its end`() {
+        val c = TimelineKeeper.correct(2_000, 9_500, 10_000, 1f, canSeek = true, loop = true)
+        assertEquals(Correction.Seek(9_500), c)
+    }
+
+    @Test
+    fun `a clip that doesn't loop isn't wrapped`() {
+        // Without looping, 9.9 s against 0.1 s is far ahead, and slows down at the most.
+        val c = TimelineKeeper.correct(9_900, 100, 10_000, 1f, canSeek = false)
+        assertEquals(1f - TimelineKeeper.MAX_SPEED_CHANGE, speedOf(c))
+    }
 }

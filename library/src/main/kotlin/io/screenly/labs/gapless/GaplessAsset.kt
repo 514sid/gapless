@@ -98,6 +98,11 @@ public sealed interface GaplessAsset {
      * manifest, segments and keys.
      * @property rtspTransport RTSP streams only: whether the video arrives over UDP, the default,
      * or TCP. See [GaplessRtspTransport]. Other videos ignore it.
+     * @property timeline Experimental. Keeps the clip to a start time on the controller's clock
+     * wherever it plays; see [GaplessTimeline]. Null, the default, plays it freely, unless
+     * [GaplessController.play] gives a start time. It isn't part of what makes two assets the same:
+     * a layout that states a kept clip's timeline again keeps the clip and takes the new timeline.
+     * VOD only.
      */
     public data class Video(
         override val id: String,
@@ -114,6 +119,7 @@ public sealed interface GaplessAsset {
         override val layer: Int = 0,
         val rtspTransport: GaplessRtspTransport = GaplessRtspTransport.Udp,
         override val revision: Int = 0,
+        val timeline: GaplessTimeline? = null,
     ) : GaplessAsset
 
     /**
