@@ -1150,14 +1150,81 @@ class GaplessControllerTest {
     }
 
     @Test
-    fun `app content with a new composable under the same id is cut to`() = runTest {
+    fun `app content built afresh under the same id keeps playing`() = runTest {
         val h = started(GaplessAsset.Content("clock", content = {}))
         val playsBefore = h.plays.size
 
         h.controller.play(listOf(GaplessAsset.Content("clock", content = {})))
         settle()
 
+        assertEquals(playsBefore, h.plays.size)
+        assertEquals(1, h.eventsOf<GaplessEvent.Started>().size)
+    }
+
+    @Test
+    fun `app content with a new revision is cut to`() = runTest {
+        val h = started(GaplessAsset.Content("clock", content = {}))
+        val playsBefore = h.plays.size
+
+        h.controller.play(listOf(GaplessAsset.Content("clock", content = {}, revision = 1)))
+        settle()
+
         assertEquals(playsBefore + 1, h.plays.size)
+        assertEquals(1, h.current?.revision)
+    }
+
+    @Test
+    fun `an asset with a new revision in a layout is loaded again and cut to`() = runTest {
+        val a = video("a")
+        val h = started(a)
+        val playsBefore = h.plays.size
+
+        h.controller.play(listOf(a.copy(revision = 1)))
+        settle()
+
+        assertEquals(playsBefore + 1, h.plays.size)
+        assertEquals(1, h.current?.revision)
+        assertEquals(2, h.eventsOf<GaplessEvent.Started>().size)
+    }
+
+    @Test
+    fun `an asset with new request headers in a layout is loaded again, so it has them`() = runTest {
+        val a = video("a")
+        val h = started(a)
+        val playsBefore = h.plays.size
+
+        h.controller.play(listOf(a.copy(requestHeaders = mapOf("Authorization" to "Bearer new"))))
+        settle()
+
+        assertEquals(playsBefore + 1, h.plays.size)
+    }
+
+    @Test
+    fun `playing an asset under a staged id but with a new uri loads the new one`() = runTest {
+        val h = started(video("a"))
+        h.controller.prepareNext(video("b"))
+        runCurrent()
+        val staged = h.prepares.last()
+
+        h.controller.play(video("b").copy(uri = "file:///other.mp4"))
+        settle()
+
+        val played = h.plays.last() as PlaybackItem.Video
+        assertTrue(played.playbackId != staged.playbackId, "the staged copy of the old file isn't cut to")
+        assertEquals("file:///other.mp4", h.current?.uri)
+    }
+
+    @Test
+    fun `playing the staged asset cuts to what was staged`() = runTest {
+        val h = started(video("a"))
+        h.controller.prepareNext(video("b"))
+        runCurrent()
+        val staged = h.prepares.last()
+
+        h.controller.play(video("b"))
+        runCurrent()
+
+        assertEquals(staged.playbackId, h.plays.last().playbackId)
     }
 
     @Test

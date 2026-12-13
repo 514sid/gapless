@@ -3,6 +3,7 @@ package io.screenly.labs.gapless
 import io.screenly.labs.gapless.internal.ContentSize
 import io.screenly.labs.gapless.internal.Framing
 import io.screenly.labs.gapless.internal.PlaybackItem
+import io.screenly.labs.gapless.internal.sameAs
 import io.screenly.labs.gapless.internal.PlayerCommand
 import io.screenly.labs.gapless.internal.VideoTimeline
 import kotlinx.coroutines.CompletableDeferred
@@ -152,8 +153,12 @@ public class GaplessController(
 
     private sealed interface Intent {
         data class Start(val asset: GaplessAsset) : Intent
-        /** [inLayout]: staged for a play of a whole layout, which keeps an asset already on screen. */
-        data class PrepareNext(val asset: GaplessAsset, val inLayout: Boolean = false) : Intent
+        /**
+         * Stage [asset]. With [keepIfShown], as for a whole layout, an asset the same as the one on
+         * screen is left alone: the layout's play keeps it. Without, as for a single asset, it is
+         * staged again: that is how one clip loops.
+         */
+        data class PrepareNext(val asset: GaplessAsset, val keepIfShown: Boolean) : Intent
         data class Play(val asset: GaplessAsset, val startAtMs: Long?) : Intent
         data class ReadyToPlay(val asset: GaplessAsset, val item: PlaybackItem, val generation: Long) : Intent
         data object Stop : Intent
@@ -248,7 +253,7 @@ public class GaplessController(
      */
     public fun prepareNext(asset: GaplessAsset) {
         validateAsset(asset)
-        forLayer(asset.layer).intents.trySend(Intent.PrepareNext(asset))
+        forLayer(asset.layer).intents.trySend(Intent.PrepareNext(asset, keepIfShown = false))
     }
 
     /**
@@ -303,7 +308,7 @@ public class GaplessController(
      */
     public fun prepareNext(assets: List<GaplessAsset>) {
         validateGroup(assets)
-        assets.forEach { forLayer(it.layer).intents.trySend(Intent.PrepareNext(it, inLayout = true)) }
+        assets.forEach { forLayer(it.layer).intents.trySend(Intent.PrepareNext(it, keepIfShown = true)) }
     }
 
     /**
@@ -434,12 +439,7 @@ public class GaplessController(
         }
         when (intent) {
             is Intent.Start -> handleStart(intent.asset)
-            is Intent.PrepareNext -> {
-                // A layout keeps what is on screen unchanged, so there is nothing to stage for it.
-                // A single prepareNext of the asset on screen still stages it: that is how one clip loops.
-                val keptByLayout = intent.inLayout && currentAsset == intent.asset && currentItem === shownItem
-                if (!keptByLayout) stagePrepare(intent.asset)
-            }
+            is Intent.PrepareNext -> if (!(intent.keepIfShown && isShowing(intent.asset))) stagePrepare(intent.asset)
             is Intent.Play -> {
                 val wait = intent.startAtMs?.takeIf { intent.asset is GaplessAsset.Video }?.let { it - clock.nowMs() } ?: 0L
                 if (wait > 0) {
@@ -556,7 +556,7 @@ public class GaplessController(
         waitingForOwnLoad = false
         heldPrepare = null
 
-        val prepared = preparedItem?.takeIf { preparedAsset?.id == asset.id }
+        val prepared = stagedItemFor(asset)
         if (prepared != null) {
             prepared.anchor(startAtMs)
             // Already staged: swap synchronously so the Play command is enqueued before anything
@@ -589,14 +589,20 @@ public class GaplessController(
         }
     }
 
+    /** Whether [asset] is the same as the asset on screen, and that asset is the one shown. */
+    private fun isShowing(asset: GaplessAsset): Boolean = asset.sameAs(currentAsset) && currentItem === shownItem
+
+    /** The staged item, if what is staged is the same as [asset]. */
+    private fun stagedItemFor(asset: GaplessAsset): PlaybackItem? = preparedItem?.takeIf { asset.sameAs(preparedAsset) }
+
     // The load a grouped play() is waiting on in this layer.
     private var groupStaged: Staged? = null
 
     private fun handleGroupStage(asset: GaplessAsset): Staged {
-        // Already on screen exactly as asked: it stays. Anything that differs, its placement
-        // included, makes it a new item that is loaded and cut to like any other.
-        if (currentAsset == asset && currentItem === shownItem) return Staged(null)
-        val staged = preparedItem?.takeIf { preparedAsset?.id == asset.id }
+        // The same as what is on screen: it stays. Anything that differs, its placement included,
+        // makes it a new item that is loaded and cut to like any other.
+        if (isShowing(asset)) return Staged(null)
+        val staged = stagedItemFor(asset)
         if (staged == null) {
             // A cut of this layer's own that is still waiting gives way to the group's.
             generation++
@@ -611,7 +617,7 @@ public class GaplessController(
     }
 
     private fun handleGroupPlay(asset: GaplessAsset) {
-        val prepared = preparedItem?.takeIf { preparedAsset?.id == asset.id }
+        val prepared = stagedItemFor(asset)
         if (prepared == null) {
             // Something else was staged over it meanwhile; cut to it the ordinary way.
             handlePlay(asset, null)

@@ -235,7 +235,13 @@ backgroundColor = 0xFF000000.toInt(),   // ARGB colour of the bars around conten
 requestHeaders  = mapOf("Authorization" to "Bearer ..."), // sent with the asset's requests
 placement       = GaplessPlacement.Full, // the part of the player it fills, as fractions; the default is all of it
 layer           = 0,                    // assets in different layers show at the same time
+revision        = 0,                    // bump to make an otherwise unchanged asset count as new
 ```
+
+Two assets are the same when they are equal in every field, `revision` included, except a `Content`'s
+composable. That decides two things: `play(list)` keeps an asset that is the same as the one on screen in
+its layer, and `play` cuts to a staged asset only if it is the same as the one played. A staged asset with
+the same `id` but anything else changed, a new `uri` say, is loaded again rather than cut to.
 
 The rest belong to one type:
 
@@ -606,9 +612,11 @@ controller.play(next)
 - Every new asset is loaded behind what is showing, and the layers cut together once all of them can be
   shown. After `readyTimeoutMs` they cut with what is ready, and a late one is reported with `PreloadMissed`.
 - A layer with no asset in the list is cleared at the cut.
-- An asset that is already on screen in its layer and is passed again unchanged keeps playing.
+- An asset that is the same as the one on screen in its layer keeps playing (see
+  [`GaplessAsset`](#gaplessasset) for what counts as the same).
 - An asset with anything changed, its `placement` included, is a new item: it is loaded at its new place
-  and cut to, so a video starts from the beginning and a page is loaded again.
+  and cut to, so a video starts from the beginning and a page is loaded again. To restart an asset that
+  hasn't changed, a page to load afresh say, bump its `revision`.
 - An asset that fails to load is reported with `PreloadError` and its layer is left empty.
 
 `play(asset)` changes one layer and `play(list)` changes the layout; mix them freely.
@@ -925,10 +933,9 @@ controller.play(listOf(
   it is seamless. `Started` comes once it has been drawn.
 - It fills its `placement` on its `backgroundColor`, clipped to that area. `fit` has no effect; size the
   composable to its space yourself.
-- Two `Content` assets are equal only if their `content` is the same object, as for any data class holding a
-  lambda. Keep each one in a `val` that lives as long as the playlist. Built afresh each time, as in
-  `play(listOf(GaplessAsset.Content("clock", { Clock() })))` inside a loop, it never matches what is on
-  screen, so `play(list)` cuts to a new copy of it at every call instead of leaving it alone.
+- Two `Content` assets with the same `id`, `revision`, `backgroundColor`, `placement` and `layer` count as the
+  same whatever their composable, so building one afresh at every `play(list)` call is fine: the one on
+  screen stays, with the composable it was first given. Bump `revision` to replace it with a new composable.
 - The composable runs in the player's composition, so it sees the app's `CompositionLocal`s, such as its theme.
 - It draws above SurfaceView video, like images and pages, and it rotates with the player.
 

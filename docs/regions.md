@@ -139,8 +139,9 @@ controller.play(sideBySide)
   be shown. After `readyTimeoutMs` they cut with what is ready, and a late one is reported with
   `PreloadMissed`.
 - A layer with no asset in the list is cleared at the cut.
-- An asset that is already on screen in its layer and is passed again unchanged keeps playing. Assets are
-  compared by value, so keep a ticker running across layout changes by passing an equal asset each time.
+- An asset that is the same as the one on screen in its layer keeps playing. Assets are compared by value,
+  `revision` included, except a `Content`'s composable, so keep a ticker running across layout changes by
+  passing an equal asset each time, and bump `revision` to restart one that hasn't changed.
 - An asset with anything changed is a new item, and that includes its `placement`. It is loaded at its new
   place and cut to, so a video starts from the beginning and a page loads again. A playing video can't be
   moved or resized without restarting it.

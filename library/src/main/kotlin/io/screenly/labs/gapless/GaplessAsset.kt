@@ -16,6 +16,12 @@ import androidx.compose.runtime.Composable
  *   transparent makes the asset see-through, so layers below show where it draws nothing; a web
  *   page then has no white behind it either.
  * - [requestHeaders]: HTTP headers sent with the asset's requests.
+ * - [revision]: bumped by the app to make an asset that is otherwise unchanged count as new.
+ *
+ * Two assets are the same when they are equal in every field, [revision] included, except a
+ * [Content]'s composable. [GaplessController.play] with a list keeps an asset that is the same as
+ * the one on screen in its layer, and [GaplessController.play] cuts to a staged asset only if it
+ * is the same as the one played.
  */
 public sealed interface GaplessAsset {
     /** Unique identifier for this asset. */
@@ -62,6 +68,14 @@ public sealed interface GaplessAsset {
     public val layer: Int
 
     /**
+     * Bumped by the app to make an asset count as new when nothing else about it changed: a file
+     * replaced on the server under the same address, or a page to load afresh. [GaplessController.play]
+     * with a list then loads it again and cuts to it instead of keeping the one on screen. Defaults
+     * to 0.
+     */
+    public val revision: Int
+
+    /**
      * A video file or stream, played by ExoPlayer. A file with sound and no video track, such as
      * an MP3, plays too: the layer shows [backgroundColor] while it does, and it holds no video
      * decoder. Whether to give the library such files is the app's choice.
@@ -99,6 +113,7 @@ public sealed interface GaplessAsset {
         override val placement: GaplessPlacement = GaplessPlacement.Full,
         override val layer: Int = 0,
         val rtspTransport: GaplessRtspTransport = GaplessRtspTransport.Udp,
+        override val revision: Int = 0,
     ) : GaplessAsset
 
     /**
@@ -121,6 +136,7 @@ public sealed interface GaplessAsset {
         override val requestHeaders: Map<String, String> = emptyMap(),
         override val placement: GaplessPlacement = GaplessPlacement.Full,
         override val layer: Int = 0,
+        override val revision: Int = 0,
     ) : GaplessAsset
 
     /**
@@ -171,6 +187,7 @@ public sealed interface GaplessAsset {
         override val requestHeaders: Map<String, String> = emptyMap(),
         override val placement: GaplessPlacement = GaplessPlacement.Full,
         override val layer: Int = 0,
+        override val revision: Int = 0,
     ) : GaplessAsset
 
     /**
@@ -198,6 +215,7 @@ public sealed interface GaplessAsset {
         override val backgroundColor: Int = BLACK,
         override val placement: GaplessPlacement = GaplessPlacement.Full,
         override val layer: Int = 0,
+        override val revision: Int = 0,
     ) : GaplessAsset {
         override val uri: String get() = inputId
 
@@ -214,10 +232,10 @@ public sealed interface GaplessAsset {
      * the cut to it is seamless, and [GaplessEvent.Started] comes once it has been drawn. It fills
      * its [placement] on [backgroundColor]; [fit] has no effect.
      *
-     * Two `Content` assets are the same only if their [content] is the same object, as for any
-     * data class holding a lambda. Keep each composable in a `val` that lives as long as the
-     * playlist, so playing an unchanged layer again with [GaplessController.play] keeps it on
-     * screen instead of cutting to a new copy.
+     * Two `Content` assets with the same [id], [revision], [backgroundColor], [placement] and
+     * [layer] are the same, whatever their [content]: playing the layer again with
+     * [GaplessController.play] keeps the one on screen, composable and all. Bump [revision] to
+     * replace it with a new one.
      *
      * @property content What to show. It fills the asset's placement.
      */
@@ -227,6 +245,7 @@ public sealed interface GaplessAsset {
         override val backgroundColor: Int = BLACK,
         override val placement: GaplessPlacement = GaplessPlacement.Full,
         override val layer: Int = 0,
+        override val revision: Int = 0,
     ) : GaplessAsset {
         /** App content has no address: this is `content:` and the [id]. */
         override val uri: String get() = "content:$id"
