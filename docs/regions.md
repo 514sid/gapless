@@ -1,15 +1,16 @@
-# Regions, zones and layers
+# Splitting the screen into layers
 
 Signage screens are often split up: a video with a ticker under it, a menu beside a promo, a clock in a
-corner. Other players call the parts regions, zones or sections. This guide shows how to build them in
-gapless, how to run a schedule in each, and how to change the whole layout in one cut.
+corner. Other players call the parts regions, zones or sections. In gapless each part is a layer, and a
+region or zone is a layer whose assets all sit in the same place. This guide shows how to build them, how to
+run a schedule in each layer, and how to change the whole layout in one cut.
 
-Gapless has no region object to create or configure. A region is two properties on every asset:
+There is no layer object to create or configure. A layer is set by two properties on every asset:
 
 - `placement` says where on the player the asset is drawn.
 - `layer` says which of the things on screen it replaces.
 
-One `GaplessPlayer` and one `GaplessController` cover the whole screen, however many regions it has.
+One `GaplessPlayer` and one `GaplessController` cover the whole screen, however many layers it has.
 
 ## Placement and layer
 
@@ -30,8 +31,8 @@ A layer is a slot that shows one asset at a time. It has its own asset on screen
 Layers are numbered from 0 and need no setup: using a number is what creates it.
 
 Two assets that should be on screen together go in different layers. Two assets that take turns in the same
-part of the screen go in the same layer. So a region with its own schedule is a layer, with every asset in
-that schedule given the same placement:
+part of the screen go in the same layer. So a part of the screen with its own schedule is a layer, with
+every asset in that schedule given the same placement:
 
 ```kotlin
 controller.start(GaplessAsset.Video(id = "promo", uri = promoUri, placement = main))               // layer 0
@@ -41,15 +42,15 @@ controller.start(GaplessAsset.Web(id = "ticker", uri = tickerUrl, placement = st
 Nothing ties a layer to one placement, though. The next asset in a layer can sit somewhere else or fill the
 screen, and the cut to it is still a single frame.
 
-## A schedule for each region
+## A schedule for each layer
 
-Each region runs the same loop as the Quick Start in the README: on `Started`, stage the next asset and set
-a timer for the cut. With several regions there is one loop per layer, all reading the one `events` flow and
+Each layer runs the same loop as the Quick Start in the README: on `Started`, stage the next asset and set
+a timer for the cut. With several layers there is one loop per layer, all reading the one `events` flow and
 each ignoring the other layers' events. Every event carries its asset, and `event.asset.layer` says which
-region it belongs to.
+layer it belongs to.
 
 ```kotlin
-class RegionSchedule(
+class LayerSchedule(
     private val scope: CoroutineScope,
     private val controller: GaplessController,
     private val layer: Int,
@@ -76,7 +77,7 @@ class RegionSchedule(
                     controller.play(next)
                 }
             }
-            // A failed asset never reports Started, so nothing else would move this region on.
+            // A failed asset never reports Started, so nothing else would move this layer on.
             is GaplessEvent.PlaybackError -> if (event.asset.layer == layer) skip()
             is GaplessEvent.PreloadError ->
                 if (event.asset.layer == layer && event.asset.id == items[index % items.size].first.id) skip()
@@ -87,7 +88,7 @@ class RegionSchedule(
     private fun skip() {
         timer?.cancel()
         timer = scope.launch {
-            delay(1_000)   // so a region where everything fails doesn't spin
+            delay(1_000)   // so a layer where everything fails doesn't spin
             index++
             controller.play(items[index % items.size].first)
         }
@@ -95,7 +96,7 @@ class RegionSchedule(
 }
 ```
 
-Every asset in a region's list carries that region's `layer` and `placement`:
+Every asset in a layer's list carries that `layer` and the same `placement`:
 
 ```kotlin
 val promos = listOf(
@@ -107,11 +108,11 @@ val tickers = listOf(
     GaplessAsset.Web(id = "weather", uri = weatherUrl, placement = strip, layer = 1) to 30_000L,
 )
 
-RegionSchedule(lifecycleScope, controller, layer = 0, promos).start()
-RegionSchedule(lifecycleScope, controller, layer = 1, tickers).start()
+LayerSchedule(lifecycleScope, controller, layer = 0, promos).start()
+LayerSchedule(lifecycleScope, controller, layer = 1, tickers).start()
 ```
 
-The regions are independent. A cut in one doesn't touch the other, a failure in one is reported for that
+The layers are independent. A cut in one doesn't touch the other, a failure in one is reported for that
 asset only, and each can be read or cleared by itself:
 
 - `controller.currentState(layer)` is what a layer is playing.
@@ -119,7 +120,7 @@ asset only, and each can be read or cleared by itself:
 
 ## Changing the whole layout
 
-To switch from one arrangement of regions to another, give `prepareNext` and `play` a list with one asset
+To switch from one arrangement of layers to another, give `prepareNext` and `play` a list with one asset
 per layer:
 
 ```kotlin
@@ -145,46 +146,46 @@ controller.play(sideBySide)
   moved or resized without restarting it.
 - An asset that fails to load is reported with `PreloadError` and its layer is left empty.
 
-`play(asset)` changes one layer and `play(list)` changes the layout, and the two mix freely: run per-region
-schedules inside a layout and switch layouts around them. When you switch, cancel the timers of the regions
-whose layers the new layout replaces.
+`play(asset)` changes one layer and `play(list)` changes the layout, and the two mix freely: run per-layer
+schedules inside a layout and switch layouts around them. When you switch, cancel the timers of the layers
+the new layout replaces.
 
 ## Overlap and order
 
 Higher layers are drawn over lower ones, and an asset paints only its own placement. So:
 
-- Regions that sit side by side can use any layer numbers.
-- A region that overlaps another needs the higher number: a clock in a corner of a full-screen video is
+- Layers that sit side by side can use any numbers.
+- A layer that overlaps another needs the higher number: a clock in a corner of a full-screen video is
   layer 1 over layer 0.
 - Where no layer draws, the player's black background shows.
 
 The exception is video in SurfaceView mode, which is always beneath everything else the player draws. See
 below.
 
-## Video in more than one region
+## Video in more than one layer
 
-Video is the expensive kind of asset, and a few settings matter once regions are involved.
+Video is the expensive kind of asset, and a few settings matter once several layers play it.
 
 ### Decoders
 
 A layer that plays video uses up to two hardware decoders, one for the clip on screen and one for the next
-clip. Two video regions would use four, and most TV and signage chips have fewer. Set
+clip. Two layers of video would use four, and most TV and signage chips have fewer. Set
 `GaplessVideoConfig(maxVideoDecoders = ...)` to what the device runs reliably, and the layers share that
 count: the clip on screen in each layer always gets a decoder, and a next clip gets one only while one is
 spare. A cut without a spare decoder is a hard cut, where the outgoing clip holds its last frame while the
 new decoder opens.
 
-If more regions show video than the limit, each clip on screen still gets a decoder, over the limit, and a
-`GaplessEvent.DecoderLimitReached` says so. With `rejectOverDecoderLimit = true` the extra region's video
-is not played instead: the region keeps what it was showing and the clip gets `DecoderLimitReached` and
+If more layers show video than the limit, each clip on screen still gets a decoder, over the limit, and a
+`GaplessEvent.DecoderLimitReached` says so. With `rejectOverDecoderLimit = true` the extra layer's video
+is not played instead: the layer keeps what it was showing and the clip gets `DecoderLimitReached` and
 then `PlaybackError`.
 
 A device's total decoding capacity is shared too. The TV these notes were tested on decodes two Full HD
-streams at 30 frames a second and no more, so two Full HD video regions leave nothing for preloading.
+streams at 30 frames a second and no more, so two layers of Full HD video leave nothing for preloading.
 
-### Regions that never play video
+### Layers that never play video
 
-If a region only ever shows images or pages, say so:
+If a layer only ever shows images or pages, say so:
 
 ```kotlin
 GaplessPlayer(
@@ -196,22 +197,22 @@ GaplessPlayer(
 That layer then never creates video players and never takes a decoder from the layers that do. A video
 given to it is reported as an error and not loaded.
 
-### A video region beside a busy page
+### Video beside a busy page
 
 By default video is drawn in the same window as everything else, and on TV-class chips a page that animates
-every frame can make a video in another region stutter. `GaplessVideoConfig(surfaceView = true)` draws
+every frame can make a video in another layer stutter. `GaplessVideoConfig(surfaceView = true)` draws
 video on a `SurfaceView`, which the system composites by itself. It has costs of its own, which the README
-lists under "Video beside a web page". Two of them concern regions:
+lists under "Video beside a web page". Two of them concern layers:
 
-- Video sits beneath every other layer, whatever its layer number, so two video regions must not overlap,
+- Video sits beneath every other layer, whatever its layer number, so two layers of video must not overlap,
   and a page or image can be laid over a video but not the other way round.
-- A layout change that gives a video region a different size can show the new clip at the old size for
+- A layout change that gives a video a different size can show the new clip at the old size for
   about half a second.
 
 ### Sound
 
-Each video has its own `volume`, and the default is 0. If two regions play video with sound, both
-soundtracks play at once, so give a volume to the videos of one region only.
+Each video has its own `volume`, and the default is 0. If two layers play video with sound, both
+soundtracks play at once, so give a volume to the videos of one layer only.
 
 ## Rotation
 
@@ -221,7 +222,7 @@ strip along the bottom.
 
 ## Trying it in the sample app
 
-The sample app plays two regions or a loop of layouts from the command line:
+The sample app plays two layers or a loop of layouts from the command line:
 
 ```bash
 adb shell am start -S -n io.screenly.labs.gapless.sample/.MainActivity --ei layers 2 --es playlist codecs --es ids2 web_timer
@@ -234,4 +235,4 @@ adb shell am start -S -n io.screenly.labs.gapless.sample/.MainActivity --ez layo
 The first puts a video playlist in the left half and the clock page in the right. The second loops through
 four layouts: two halves, a full-screen video with a page strip over its bottom, one clip alone, and a wide
 area beside a narrow one. `samples/README.md` lists the other options, including `--ei decoders` for the
-shared decoder count and `--es kinds2` to limit what the second region plays.
+shared decoder count and `--es kinds2` to limit what the second layer plays.

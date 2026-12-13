@@ -570,8 +570,8 @@ Higher layers are drawn over lower ones. Run one schedule per layer, all on the 
 
 A layer costs nothing until it is used, and a layer that never plays video never creates video players.
 
-[docs/regions.md](docs/regions.md) is a guide to building a screen out of regions this way: a schedule
-for each region, switching layouts, and what to set when more than one region plays video.
+[docs/regions.md](docs/regions.md) is a guide to building a screen out of layers this way: a schedule
+for each layer, switching layouts, and what to set when more than one layer plays video.
 
 #### Changing the whole layout
 
@@ -727,7 +727,7 @@ video cut. A decoder that gets the surface after it is created draws like any ot
 clean. [docs/surfaceview-cuts.md](docs/surfaceview-cuts.md) has the measurements behind this and the ideas
 not yet tried for making these cuts faster.
 
-Turn it on for 4K video on a device that can't scale it through the GPU, or for a region that plays only
+Turn it on for 4K video on a device that can't scale it through the GPU, or for a layer that plays only
 videos next to a busy page, and when the device's cuts look right with it.
 
 #### Limiting what a layer plays
