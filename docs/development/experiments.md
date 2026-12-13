@@ -44,6 +44,25 @@ After a hard cut, the app's reaction to `Started` (preparing the next clip, logg
 
 A clip encoded exactly like the one on screen is queued in the same player and plays on its decoder. Frames lost per clip on TextureView: 4.3 to 1.8 on the TCL, 1.0 to 0 on the Xiaomi. With clips encoded alike, the last frame isn't held past its time at all, and on a device that needs hard cuts the quarter-second freeze goes away. Off by default, since it only helps playlists encoded alike; [the signage guide](../signage/content.md#encode-every-clip-alike) recommends it with content encoded alike.
 
+### SurfaceView on the Fire TV Stick 4K (#148, December 2026, Media3 1.11.1)
+
+On the Fire stick, gapless on a SurfaceView lost video memory below the app: in 25 minutes of six clips cut every 1.5 to 5.7 s, unmapped ION memory went from 49 MB to 542 MB, and about 400 MB of it stayed after the app was stopped. The same playlist on TextureView stayed flat. To find the trigger, a throwaway screen created and released players and decoders in a loop, each run from a fresh boot:
+
+| Loop | Players | Kept after the app stopped |
+| --- | --- | --- |
+| ExoPlayer, surface set before `prepare()` | 660 | none |
+| ExoPlayer, prepared with no surface, SurfaceView set after 400 ms | 400 | 820 MB |
+| The same, moved off the view again before `release()`, as the library does | 480 | 980 MB |
+| ExoPlayer on the view, moved off before `release()` | 400 | none |
+| `MediaCodec` started on a placeholder surface, moved to the SurfaceView after 3 or 12 frames, frames drawn or dropped | 1,080, 510, 510 | none |
+| `MediaCodec` on a TextureView, a SurfaceView or no surface | 1,360 to 1,510 | none |
+| Gapless, SurfaceView, `reuseDecoder`, six clips of different formats | 287 | about 200 MB |
+| Two SurfaceViews, each player created on its own view and shown with alpha at its cut | 106 (cut short by the screensaver) | none |
+
+The Xiaomi stick runs the same loops without losing anything. So the leak needs ExoPlayer's renderer path and a decoder that starts on the placeholder and moves to a SurfaceView; the same `MediaCodec` calls on their own don't do it. Media3's `codecNeedsSetOutputSurfaceWorkaround` lists other Fire models but not AFTKM. Reported as [androidx/media#3634](https://github.com/androidx/media/issues/3634).
+
+Not changed in the library: forcing that workaround, or preparing only on the view, would turn every SurfaceView cut into a hard cut. The advice is TextureView on that stick. Two SurfaceViews, one per player, looked clean in the short run and is worth a full run before it's considered as an option.
+
 ## Moved to the app
 
 These were built in the library and taken out, because they decide policy for the app. See [principles](principles.md).

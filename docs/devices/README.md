@@ -35,6 +35,7 @@ Config to start from: the defaults.
 
 Known issues:
 
+- Don't use SurfaceView on it. Each clip that plays on a SurfaceView loses 1 to 2 MB of video memory, and the memory stays lost after the app is stopped, until the device reboots. A 25-minute run with a cut every few seconds lost about 400 MB, and a longer one left the device killing apps for memory. The trigger is in Media3: a player whose decoder starts with no surface and is given a SurfaceView later, which is how the library stages the next clip on a SurfaceView. A plain player given its surface before it starts doesn't leak. `reuseDecoder` doesn't avoid it when the clips change format, since each new decoder is staged the same way. TextureView, the default, doesn't leak. Reported as [androidx/media#3634](https://github.com/androidx/media/issues/3634); issue #148 tracks it here.
 - After the device has been up for a long time it can start playing with under 200 MB free, and Android then kills the app for memory. A reboot clears it. Recording the screen while playing has the same effect.
 - Its HEVC decoder throws when stopped after a clip beyond its capabilities was refused. The library releases it anyway; before that was fixed the decoder's release went unreported.
 - 4K wasn't checked: the display had no mode above 1080p, so the scenarios left the 4K clips out.

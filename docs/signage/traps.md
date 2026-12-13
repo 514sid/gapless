@@ -11,6 +11,7 @@ Things that look like library bugs and aren't, or that only show up on some devi
 - **A clip that stalls only when the next one is staged.** Some chips can't run two decoders together even though both open. Watch for `Recovered` with `otherDecoderOpen` and turn on `hardCuts` for that device. See [events](events.md#a-device-that-keeps-recovering).
 - **A few frames lost after a hard cut.** About one frame on TextureView is expected (issue #115). More than that, look for main-thread work in the app at the moment of the cut, such as recomposing a big tree on `Started`.
 - **Stutter in video beside an animated page,** on TextureView. Every video frame redraws the window, page included. Use SurfaceView, or calm the page.
+- **Free memory that falls and only a reboot brings back,** on a Fire TV Stick 4K playing on SurfaceView. Every clip loses 1 to 2 MB of video memory below the app, so stopping or reinstalling the app doesn't return it. It's a bug between Media3 and that stick's decoders ([androidx/media#3634](https://github.com/androidx/media/issues/3634)). Use TextureView, the default, on that device.
 - **A decoder pushed past its limits stays broken.** On some chips (seen on an Amlogic stick with an 8K clip), a decoder that failed badly leaves the device unable to open new decoders until a reboot. This is why `playBeyondDecoderCapabilities` is off by default.
 
 ## Pages

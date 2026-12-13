@@ -766,6 +766,8 @@ It is off by default because it trades some things away, and how much depends on
   half a second, while the surface is resized.
 - It applies only while `rotation` is `Deg0`; a rotated player keeps using `TextureView`.
 - Video sits beneath everything else the player draws, so two layers of video must not overlap.
+- On a Fire TV Stick 4K every clip leaks 1 to 2 MB of video memory that only a reboot returns ([androidx/media#3634](https://github.com/androidx/media/issues/3634)).
+  Keep `TextureView` there.
 - The picture isn't in screenshots taken from inside the app (`PixelCopy` of the window, or drawing the view
   to a bitmap): the video is black there. An app that captures its screen for proof of play or monitoring
   needs `TextureView`, or a system screenshot (`adb shell screencap`, `MediaProjection`).

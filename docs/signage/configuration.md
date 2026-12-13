@@ -17,7 +17,7 @@ On every device we've measured, TextureView cuts land closer to their time:
 Use TextureView unless one of these applies:
 
 - **Video next to a busy page.** A TextureView frame redraws the whole window, pages included, so an animated page beside video makes the video stutter. A SurfaceView is composited by the system, often straight from the decoder, and isn't slowed down by the page.
-- **4K on a weak GPU.** A TextureView frame is scaled by the GPU. On a Fire TV Stick 4K a 4K clip through a TextureView showed a quarter to two thirds of its frames, and all of them through a SurfaceView.
+- **4K on a weak GPU.** A TextureView frame is scaled by the GPU. On a Fire TV Stick 4K a 4K clip through a TextureView showed a quarter to two thirds of its frames, and all of them through a SurfaceView. That stick leaks memory on SurfaceView (see below), so encode for it at 1080p instead.
 - **4K output.** On many boxes the app's window is 1080p even when the display is 4K, and TextureView video is drawn into that window. Only a SurfaceView puts 4K pixels on a 4K screen.
 
 What SurfaceView costs:
@@ -26,6 +26,7 @@ What SurfaceView costs:
 - On some chips (Amlogic, MediaTek) it drops more frames with mixed codecs.
 - Screenshots show it as black, since the video isn't in the app's window. This matters for proof-of-play.
 - On MediaTek TVs closing the hardware video plane can blank the screen for a moment; see [SurfaceView cuts](../surfaceview-cuts.md).
+- On a Fire TV Stick 4K it leaks video memory, 1 to 2 MB a clip, held until the device reboots ([androidx/media#3634](https://github.com/androidx/media/issues/3634)). Use TextureView there.
 
 ## Screens in step
 
