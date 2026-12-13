@@ -21,6 +21,7 @@ That line decides where new behaviour belongs. If a choice depends on the conten
 - **Content policy.** Which files to accept, which to transcode, and what to do with one that fails. A sound-only file plays if you give it to the library, and filtering it out is your call.
 - **Page policy.** The user agent, cookies and scripts a page gets.
 - **The device.** Starting on boot, staying in front, the display mode, the screen's power, a watchdog. See [devices](devices.md).
+- **Carrying on after a restart.** The library keeps nothing on disk. To resume a long clip where it was, save `videoPosition()` every few seconds and start the clip with `startPositionMs`; to put it where the time of day says, give it a `timeline`. See the README's section on resuming a long clip.
 - **The look of everything around the content.** Overlays, tickers, song information.
 
 ## Why

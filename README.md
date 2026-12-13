@@ -131,6 +131,7 @@ lifecycleScope.launch {
 | `events: SharedFlow<GaplessEvent>` | Stream of playback events (collect in a coroutine). |
 | `currentState: StateFlow<GaplessPlaybackState?>` | Currently-playing asset, playback ID, and start timestamp. |
 | `currentState(layer)` | The same for one layer; `currentState` is layer 0. |
+| `videoPosition(layer = 0)` | How far into the video on screen playback is, or null when no video plays there. Main thread. |
 
 ---
 
@@ -239,7 +240,8 @@ revision        = 0,                    // bump to make an otherwise unchanged a
 ```
 
 Two assets are the same when they are equal in every field, `revision` included, except a `Content`'s
-composable. That decides two things: `play(list)` keeps an asset that is the same as the one on screen in
+composable and a video's `timeline` and `startPositionMs`, which say where it plays from rather than what
+it is. That decides two things: `play(list)` keeps an asset that is the same as the one on screen in
 its layer, and `play` cuts to a staged asset only if it is the same as the one played. A staged asset with
 the same `id` but anything else changed, a new `uri` say, is loaded again rather than cut to.
 
@@ -253,6 +255,7 @@ GaplessAsset.Video(
     height     = 1080,
     volume     = 0f,                      // 0.0 (silent, the default) to 1.0 (full)
     durationMs = 10_000,                  // optional; clip the video so the next one can preload early
+    startPositionMs = 42_000,             // optional; start there each time it's loaded, to resume after a restart
 )
 
 GaplessAsset.Image(
@@ -569,6 +572,32 @@ override fun onTrimMemory(level: Int) {
 
 `ActivityManager.getMemoryInfo()` says how close the device is before Android starts killing apps. Judge
 "close" per device: a 1 GB TV can run with a few hundred megabytes free and still play two decoders.
+
+#### Resuming a long clip after a restart
+
+A clip that fails while the app runs is retried where it was, and a `GaplessPlayer` that is torn down
+and built again carries on where its clip was. A process that dies, or a device that reboots, loses
+that: the library keeps nothing on disk. To carry on mid-clip, save the position every few seconds and
+start from it next time:
+
+```kotlin
+// While playing, on the main thread:
+lifecycleScope.launch {
+    while (true) {
+        delay(2_000)
+        manager.videoPosition()?.let { prefs.save(it.asset.id, it.positionMs) }
+    }
+}
+
+// After the restart:
+manager.start(clip.copy(startPositionMs = prefs.positionFor(clip.id)))
+```
+
+A clip that should instead be wherever the time of day puts it, skipping the time the screen was down,
+needs no saving: give it a `timeline` (see [a video's own timeline](#a-videos-own-timeline)).
+`startPositionMs` applies each time the clip is loaded, so a playlist that loops back to the clip
+should play it without one. A clip with a start position is staged on its own decoder rather than
+queued with `reuseDecoder`.
 
 Native crashes inside a vendor codec, and ANRs, can't be caught in-process. Run the player in its own
 process with a watchdog, as the sample app does, if that matters for your deployment.

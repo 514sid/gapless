@@ -40,6 +40,7 @@ adb shell am start -S -n io.screenly.labs.gapless.sample/.MainActivity --es play
 - `--ez surface true` draws video on SurfaceViews (`GaplessVideoConfig.surfaceView`). It has no effect with `--ei rotation`. While a video plays, the top right corner says which view it is drawn on, `SurfaceView` or `TextureView`.
 - `--ei configChangeMs N` changes the video config every N ms while playing, in turn a setting that applies to the running players (`stallTimeoutMs`) and one that needs new ones (`minBufferMs`), each logged as `Config change`.
 - `--ez trigger true` cuts to the next asset at set points through each one (1.5, 3.2, 4.7, 2.3, 5.7 and 3.9 s in turn), as a button or sensor would, instead of at the end of its slot.
+- `--ez resume true` saves the asset on screen and a video's position every 2 seconds (`GaplessController.videoPosition`), and after the app is killed or the device restarts, carries on from there with `GaplessAsset.Video.startPositionMs`.
 - `--ez reuse true` sets `reuseDecoder`: a file that follows a file plays on the same decoder, queued behind it in the same player, with no second decoder running.
 - `--ei largeDecoders N` sets `maxLargeVideoDecoders`, how many decoders clips above 1080p may hold at once; `0` lifts the limit, so 4K clips are staged on a second decoder.
 - `--ez rejectOverLimit true` with `--ei decoders N` refuses a video that would need a decoder past N instead of playing it over the limit.

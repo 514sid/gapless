@@ -167,11 +167,14 @@ private fun PlayerLayer(
     DisposableEffect(orchestrator) {
         val isReady: (UUID) -> Boolean = orchestrator::isReady
         controller.isReadyProvider = isReady
+        val position: () -> Pair<UUID, Long>? = orchestrator::videoPosition
+        controller.positionProvider = position
         controller.onPlayerAttached()
         onDispose {
             // The controller can outlive this composable (e.g. in a ViewModel); don't let it keep
             // the released orchestrator, and through it the Context and WebViews, reachable.
             if (controller.isReadyProvider === isReady) controller.isReadyProvider = null
+            if (controller.positionProvider === position) controller.positionProvider = null
             // Read before the players go, so the next ones resume the video where it was.
             val resumeAt = orchestrator.videoPosition()
             orchestrator.release()

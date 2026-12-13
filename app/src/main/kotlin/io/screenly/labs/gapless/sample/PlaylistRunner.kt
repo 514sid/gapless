@@ -25,6 +25,7 @@ class PlaylistRunner(
     val controller: GaplessController = GaplessController(scope = scope, preloadMs = 3_000),
     private val layer: Int = 0,
     private val triggerAtMs: List<Long> = emptyList(),
+    private val resume: ResumeStore? = null,
 ) {
     private var triggers = 0
     private val assets = items.map { it.asset }
@@ -38,9 +39,27 @@ class PlaylistRunner(
 
     fun start() {
         if (assets.isEmpty()) return
-        val first = nextAsset()
+        var first = nextAsset()
+        // After a restart, carry on with the asset that was on screen, a video where it was.
+        resume?.load()?.let { (id, positionMs) ->
+            val at = assets.indexOfFirst { it.id == id }
+            if (at < 0) return@let
+            index = at + 1
+            val asset = assets[at]
+            first = if (asset is GaplessAsset.Video && positionMs > 0) asset.copy(startPositionMs = positionMs) else asset
+            log("Resuming ${asset.id} at ${positionMs}ms")
+        }
         awaiting = first
         controller.start(first)
+        resume?.let { store ->
+            scope.launch {
+                while (true) {
+                    delay(RESUME_SAVE_MS)
+                    val shown = controller.currentState(layer).value?.asset ?: continue
+                    store.save(shown.id, controller.videoPosition(layer)?.positionMs ?: 0L)
+                }
+            }
+        }
 
         // Collected for the activity's whole life, not just while started: the schedule is driven
         // by these events, and missing a Started while stopped would end it.
@@ -58,7 +77,8 @@ class PlaylistRunner(
                 awaiting = null
                 timerJob?.cancel()
                 controller.prepareNext(assets[index % assets.size])
-                // Count from when it really started, not from when the event arrived.
+                // Count from when it really started, not from when the event arrived. For a video
+                // that is when its position was zero, so one resumed mid-clip ends on time too.
                 val elapsed = System.currentTimeMillis() - event.timestamp
                 val duration = triggerAtMs.takeIf { it.isNotEmpty() }?.let { it[triggers++ % it.size] }
                     ?: durations[event.asset.id] ?: return
@@ -137,5 +157,12 @@ class PlaylistRunner(
     private companion object {
         const val TAG = "GaplessPlayer"
         const val SKIP_DELAY_MS = 1_000L
+        const val RESUME_SAVE_MS = 2_000L
     }
+}
+
+/** Where a playlist was: the asset on screen, and a video's position in it. */
+interface ResumeStore {
+    fun load(): Pair<String, Long>?
+    fun save(assetId: String, positionMs: Long)
 }

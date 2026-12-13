@@ -339,8 +339,10 @@ internal class DualVideoStateMachine(
         // both at once.
         if (playing.requestHeaders != item.requestHeaders) return false
         if ((playing.volume <= 0f) != (item.volume <= 0f)) return false
-        // A looping clip repeats its whole player, so it can't share one with another clip.
+        // A looping clip repeats its whole player, so it can't share one with another clip. A queued
+        // clip starts at its beginning, so one that should start elsewhere takes the other slot.
         if (playing.timeline?.loop == true || item.timeline?.loop == true) return false
+        if (item.startPositionMs != null) return false
         val p = players[slot]
         // An ended player doesn't move on by itself; the clip takes the other slot.
         return p.playbackState != Player.STATE_IDLE && p.playbackState != Player.STATE_ENDED

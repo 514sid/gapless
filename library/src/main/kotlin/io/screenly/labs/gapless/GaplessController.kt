@@ -1,5 +1,6 @@
 package io.screenly.labs.gapless
 
+import androidx.annotation.MainThread
 import io.screenly.labs.gapless.internal.ContentSize
 import io.screenly.labs.gapless.internal.Framing
 import io.screenly.labs.gapless.internal.PlaybackItem
@@ -128,6 +129,9 @@ public class GaplessController(
      * the main thread only. Null while no player is composed.
      */
     @Volatile internal var isReadyProvider: ((UUID) -> Boolean)? = null
+
+    /** The video on screen and its position, from this controller's players; main thread only. */
+    @Volatile internal var positionProvider: (() -> Pair<UUID, Long>?)? = null
 
     /**
      * Sends [command] to the player. While no [GaplessPlayer] is composed nothing reads the
@@ -383,6 +387,23 @@ public class GaplessController(
 
     /** What [layer] is playing. [currentState] is the same for layer 0. */
     public fun currentState(layer: Int): StateFlow<GaplessPlaybackState?> = forLayer(layer).currentState
+
+    /**
+     * How far into the video on screen in [layer] playback is now, or null when no video is
+     * playing there: an image or page is showing, the clip is still being cut to, or no
+     * [GaplessPlayer] shows the layer. Read it every few seconds and save it to resume a long clip
+     * where it was after a restart, with [GaplessAsset.Video.startPositionMs].
+     *
+     * Call it on the main thread, where the players live.
+     */
+    @MainThread
+    public fun videoPosition(layer: Int = 0): GaplessVideoPosition? {
+        val controller = if (layer == 0 || isLayer) this else layerControllers[layer] ?: return null
+        val (playbackId, positionMs) = controller.positionProvider?.invoke() ?: return null
+        val state = controller.currentState.value?.takeIf { it.playbackId == playbackId } ?: return null
+        val asset = state.asset as? GaplessAsset.Video ?: return null
+        return GaplessVideoPosition(asset, playbackId, positionMs)
+    }
 
     /**
      * Stops playback and shuts the controller down for good. Calls made afterwards are ignored.
@@ -853,8 +874,25 @@ public class GaplessController(
             // With no player composed nothing can be on screen, so the clock starts again until
             // one is there to show the item.
             do delay(readyTimeoutMs) while (isReadyProvider == null)
-            if (isActive) intents.trySend(Intent.Shown(item.playbackId, null)) // no-op once closed
+            val startedAt = startedAtOnTimeout(item)
+            if (isActive) intents.trySend(Intent.Shown(item.playbackId, startedAt)) // no-op once closed
         }
+    }
+
+    /**
+     * When the clip [item] had its position at zero, for a Started sent because its player never
+     * reported it shown: the player's position if it can say, else where the clip was loaded.
+     * Without this a clip resumed mid-way, or one that stalled before it showed, would be reported
+     * as starting now, and an app timing its slot from that would hold it too long.
+     */
+    private suspend fun startedAtOnTimeout(item: PlaybackItem): Long? {
+        if (item !is PlaybackItem.Video) return null
+        val read = positionProvider?.let { provider ->
+            // The players answer only on the main thread.
+            runCatching { withContext(Dispatchers.Main.immediate) { provider() } }.getOrNull()
+        }
+        val position = read?.takeIf { it.first == item.playbackId }?.second ?: item.startPositionMs ?: return null
+        return System.currentTimeMillis() - position.coerceAtLeast(0L)
     }
 
     private fun handleShown(playbackId: UUID, startedAt: Long?) {
@@ -986,7 +1024,10 @@ public class GaplessController(
                 framing = framing,
                 requestHeaders = g.requestHeaders,
                 rtspOverTcp = g.rtspTransport == GaplessRtspTransport.Tcp,
-            ).also { it.followTimelineOf(g) }
+            ).also { item ->
+                g.startPositionMs?.takeIf { it > 0 }?.let { item.startPositionMs = it }
+                item.followTimelineOf(g)
+            }
             is GaplessAsset.Image -> PlaybackItem.Image(
                 model = g.uri,
                 framing = framing,

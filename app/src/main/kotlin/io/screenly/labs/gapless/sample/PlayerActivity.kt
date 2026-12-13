@@ -84,6 +84,7 @@ class PlayerActivity : ComponentActivity() {
         const val EXTRA_ANCHOR = "anchor"
         const val EXTRA_LATE_MS = "lateMs"
         const val EXTRA_WALL = "wall"
+        const val EXTRA_RESUME = "resume"
         const val EXTRA_SCRIPTS = "scripts"
         const val EXTRA_FIT = "fit"
         const val EXTRA_BACKGROUND = "background"
@@ -161,7 +162,8 @@ class PlayerActivity : ComponentActivity() {
             if (layers == 1) {
                 // Cuts at points through each clip, as a button would, instead of at its end.
                 val triggers = if (intent.getBooleanExtra(EXTRA_TRIGGER, false)) TRIGGER_POINTS_MS else emptyList()
-                add(PlaylistRunner(lifecycleScope, "", first, controller, triggerAtMs = triggers))
+                val resume = if (intent.getBooleanExtra(EXTRA_RESUME, false)) prefsResumeStore() else null
+                add(PlaylistRunner(lifecycleScope, "", first, controller, triggerAtMs = triggers, resume = resume))
             } else {
                 val left = GaplessPlacement(x = 0f, y = 0f, width = 0.5f, height = 1f)
                 val right = GaplessPlacement(x = 0.5f, y = 0f, width = 0.5f, height = 1f)
@@ -293,6 +295,19 @@ class PlayerActivity : ComponentActivity() {
      * With two layers the playlist plays in the left half, and again in the right half one asset
      * ahead and muted, each layer on the shared schedule.
      */
+    /** Saves where the playlist was in the app's preferences, to carry on there after a restart. */
+    private fun prefsResumeStore(): ResumeStore {
+        val prefs = getSharedPreferences("resume", MODE_PRIVATE)
+        return object : ResumeStore {
+            override fun load(): Pair<String, Long>? =
+                prefs.getString("asset", null)?.let { it to prefs.getLong("positionMs", 0L) }
+
+            override fun save(assetId: String, positionMs: Long) {
+                prefs.edit().putString("asset", assetId).putLong("positionMs", positionMs).apply()
+            }
+        }
+    }
+
     private fun startSynced(manifest: SampleManifest, role: String, volume: Float, showClock: Boolean) {
         val sync = if (role == "leader") {
             ClockSync.leader(resolvePlaylist(manifest, EXTRA_IDS, EXTRA_PLAYLIST, DEFAULT_PLAYLIST, volume, allowUhd = true).map { it.asset.id })

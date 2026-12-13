@@ -103,6 +103,11 @@ public sealed interface GaplessAsset {
      * [GaplessController.play] gives a start time. It isn't part of what makes two assets the same:
      * a layout that states a kept clip's timeline again keeps the clip and takes the new timeline.
      * VOD only.
+     * @property startPositionMs Where in the clip to start, in milliseconds, each time it's loaded:
+     * for example where it was when the app last saved [GaplessController.videoPosition], to resume
+     * after a restart. Null, the default, starts at the beginning. A [timeline] decides the position
+     * instead when there is one. Like the timeline, it isn't part of what makes two assets the same.
+     * VOD only.
      */
     public data class Video(
         override val id: String,
@@ -120,6 +125,7 @@ public sealed interface GaplessAsset {
         val rtspTransport: GaplessRtspTransport = GaplessRtspTransport.Udp,
         override val revision: Int = 0,
         val timeline: GaplessTimeline? = null,
+        val startPositionMs: Long? = null,
     ) : GaplessAsset
 
     /**

@@ -877,6 +877,92 @@ class GaplessControllerTest {
         assertEquals(due, committedAt(h, GaplessAsset.Image("k", "third.jpg"), due), "committed on time")
     }
 
+    // Start position and position reading
+
+    @Test
+    fun `a video with a start position is loaded there`() = runTest {
+        val h = started(video("a"))
+
+        h.controller.prepareNext(video("b").copy(startPositionMs = 42_000L))
+        runCurrent()
+
+        assertEquals(42_000L, (h.lastPrepared() as PlaybackItem.Video).startPositionMs)
+    }
+
+    @Test
+    fun `a video's timeline decides its position over a start position`() = runTest {
+        val h = Harness(this, clock = GaplessClock { 50_000L })
+        runCurrent()
+        h.controller.start(video("a"))
+        settle()
+
+        h.controller.prepareNext(timed("b", startAtMs = 40_000L).copy(startPositionMs = 1_000L))
+        runCurrent()
+
+        assertEquals(10_300L, (h.lastPrepared() as PlaybackItem.Video).startPositionMs)
+    }
+
+    @Test
+    fun `a layout that changes only a kept video's start position keeps it playing`() = runTest {
+        val a = video("a")
+        val h = started(a)
+        val prepares = h.prepares.size
+
+        h.controller.play(listOf(a.copy(startPositionMs = 5_000L)))
+        settle()
+
+        assertEquals(prepares, h.prepares.size)
+    }
+
+    @Test
+    fun `the position read is the video on screen's, with its asset`() = runTest {
+        val a = video("a")
+        val h = started(a)
+        val id = h.controller.currentState(0).value!!.playbackId
+        h.controller.positionProvider = { id to 12_345L }
+
+        val position = h.controller.videoPosition()
+
+        assertEquals(GaplessVideoPosition(a, id, 12_345L), position)
+    }
+
+    @Test
+    fun `no position is read for a playback that isn't the one on screen, or without players`() = runTest {
+        val h = started(video("a"))
+        assertNull(h.controller.videoPosition())
+
+        h.controller.positionProvider = { UUID.randomUUID() to 1_000L }
+        assertNull(h.controller.videoPosition())
+        assertNull(h.controller.videoPosition(layer = 3))
+    }
+
+    @Test
+    fun `a video whose player never reports it shown is started from its real position`() = runTest {
+        val h = Harness(this, autoShow = false)
+        runCurrent()
+        h.controller.positionProvider = { h.plays.lastOrNull()?.let { it.playbackId to 7_000L } }
+
+        h.controller.start(video("a"))
+        settle()
+
+        val started = h.eventsOf<GaplessEvent.Started>().single()
+        val zeroAgo = System.currentTimeMillis() - started.timestamp
+        assertTrue(zeroAgo in 7_000L..8_000L, "position zero ${zeroAgo}ms ago")
+    }
+
+    @Test
+    fun `a resumed video that never reports it shown is started from where it was loaded`() = runTest {
+        val h = Harness(this, autoShow = false)
+        runCurrent()
+
+        h.controller.start(video("a").copy(startPositionMs = 20_000L))
+        settle()
+
+        val started = h.eventsOf<GaplessEvent.Started>().single()
+        val zeroAgo = System.currentTimeMillis() - started.timestamp
+        assertTrue(zeroAgo in 20_000L..21_000L, "position zero ${zeroAgo}ms ago")
+    }
+
     // A video's own timeline
 
     private fun timed(id: String, startAtMs: Long, loop: Boolean = false, durationMs: Long? = null) =
