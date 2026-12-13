@@ -152,7 +152,8 @@ public class GaplessController(
 
     private sealed interface Intent {
         data class Start(val asset: GaplessAsset) : Intent
-        data class PrepareNext(val asset: GaplessAsset) : Intent
+        /** [inLayout]: staged for a play of a whole layout, which keeps an asset already on screen. */
+        data class PrepareNext(val asset: GaplessAsset, val inLayout: Boolean = false) : Intent
         data class Play(val asset: GaplessAsset, val startAtMs: Long?) : Intent
         data class ReadyToPlay(val asset: GaplessAsset, val item: PlaybackItem, val generation: Long) : Intent
         data object Stop : Intent
@@ -295,12 +296,14 @@ public class GaplessController(
 
     /**
      * Stages one asset per layer, like [prepareNext] for each, ahead of a [play] of the same list.
+     * An asset already on screen in its layer, unchanged, is left alone: [play] of the list keeps it
+     * playing, so staging it would only open a second decoder for the same clip.
      *
      * @throws IllegalArgumentException if an asset fails validation or two share a layer.
      */
     public fun prepareNext(assets: List<GaplessAsset>) {
         validateGroup(assets)
-        assets.forEach { forLayer(it.layer).intents.trySend(Intent.PrepareNext(it)) }
+        assets.forEach { forLayer(it.layer).intents.trySend(Intent.PrepareNext(it, inLayout = true)) }
     }
 
     /**
@@ -431,7 +434,12 @@ public class GaplessController(
         }
         when (intent) {
             is Intent.Start -> handleStart(intent.asset)
-            is Intent.PrepareNext -> stagePrepare(intent.asset)
+            is Intent.PrepareNext -> {
+                // A layout keeps what is on screen unchanged, so there is nothing to stage for it.
+                // A single prepareNext of the asset on screen still stages it: that is how one clip loops.
+                val keptByLayout = intent.inLayout && currentAsset == intent.asset && currentItem === shownItem
+                if (!keptByLayout) stagePrepare(intent.asset)
+            }
             is Intent.Play -> {
                 val wait = intent.startAtMs?.takeIf { intent.asset is GaplessAsset.Video }?.let { it - clock.nowMs() } ?: 0L
                 if (wait > 0) {

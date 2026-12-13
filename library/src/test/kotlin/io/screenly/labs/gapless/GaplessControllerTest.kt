@@ -1192,6 +1192,37 @@ class GaplessControllerTest {
     }
 
     @Test
+    fun `staging a layout leaves alone an asset already on screen unchanged`() = runTest {
+        val a = video("a")
+        val h = started(a)
+        val preparesBefore = h.prepares.size
+        val preloadingBefore = h.eventsOf<GaplessEvent.Preloading>().size
+
+        h.controller.prepareNext(listOf(a, GaplessAsset.Image("corner", "file:///corner.png", layer = 1)))
+        runCurrent()
+
+        assertEquals(preparesBefore, h.prepares.size, "the clip on screen isn't staged again")
+        val preloading = h.eventsOf<GaplessEvent.Preloading>().drop(preloadingBefore).map { it.asset.id }
+        assertEquals(listOf("corner"), preloading)
+
+        h.controller.play(listOf(a, GaplessAsset.Image("corner", "file:///corner.png", layer = 1)))
+        settle()
+        assertEquals(1, h.eventsOf<GaplessEvent.Started>().count { it.asset.id == "a" }, "the clip kept playing")
+    }
+
+    @Test
+    fun `staging the asset on screen on its own stages it again, to loop it`() = runTest {
+        val a = video("a")
+        val h = started(a)
+        val preparesBefore = h.prepares.size
+
+        h.controller.prepareNext(a)
+        runCurrent()
+
+        assertEquals(preparesBefore + 1, h.prepares.size)
+    }
+
+    @Test
     fun `an asset given a new place in a layout is loaded again and cut to`() = runTest {
         val a = video("a")
         val h = started(a)
