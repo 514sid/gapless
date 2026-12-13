@@ -72,6 +72,10 @@ class SyncedRunner(
 
     // The partner of the last layout cut to, until it has started.
     @Volatile private var pendingPartner: Slot? = null
+
+    // How long this layer's cuts to images and pages take to reach the screen, from Started, so
+    // they can be asked for that much early. Video gets none: its timeline catches it up.
+    @Volatile private var stillLeadMs = 0L
     private val outcomes = Channel<Unit>(Channel.CONFLATED)
 
     fun start() {
@@ -143,7 +147,8 @@ class SyncedRunner(
                 val layout = listOf(next.asset, partner)
                 if (anchor) controller.play(layout, startAtMs = next.startMs) else controller.play(layout)
             } else if (anchor) {
-                controller.play(next.asset, startAtMs = next.startMs)
+                val lead = if (next.asset is GaplessAsset.Video) 0L else stillLeadMs
+                controller.play(next.asset, startAtMs = next.startMs - lead)
             } else {
                 controller.play(next.asset)
             }
@@ -183,6 +188,11 @@ class SyncedRunner(
         when (event) {
             is GaplessEvent.Started -> if (slot != null && event.asset.layer == layer && event.asset.id == slot.asset.id) {
                 pending = null
+                val latency = event.cutLatencyMs
+                if (latency != null && event.asset !is GaplessAsset.Video && latency <= MAX_LEAD_MS) {
+                    // A third of the newest measure, so one slow cut moves the lead only a little.
+                    stillLeadMs = if (stillLeadMs == 0L) latency else (stillLeadMs * 2 + latency) / 3
+                }
                 val late = sync.fromWallClock(event.timestamp) - slot.startMs
                 Log.i(TAG, "${prefix}slot=${slot.n} asset=${slot.asset.id} late=${late}ms " +
                     "offset=${"%.1f".format(Locale.ROOT, sync.offsetMs)}ms rtt=${"%.1f".format(Locale.ROOT, sync.rttMs)}ms")
@@ -212,5 +222,6 @@ class SyncedRunner(
         const val JOIN_LEAD_MS = 3_000L
         const val STAGE_LEAD_MS = 1_500L
         const val PLAY_AHEAD_MS = 400L
+        const val MAX_LEAD_MS = 500L // a longer cut was a stall, not what the next will take
     }
 }

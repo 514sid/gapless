@@ -24,8 +24,19 @@ public sealed class GaplessEvent {
      *
      * [cutId] is what the [GaplessController.play] or [GaplessController.start] that cut to the
      * asset returned. Every layer cut by one [GaplessController.play] of a list has the same one.
+     *
+     * [cutLatencyMs] is how long the cut took to reach the screen: from when the library made it,
+     * once the asset could be shown, to [timestamp]. It is null when the player never confirmed the
+     * start. An app that times cuts with [GaplessController.play] and a start time can use it to
+     * ask for an image or page that much earlier, so it appears on time.
      */
-    public data class Started(val asset: GaplessAsset, val playbackId: UUID, override val timestamp: Long = System.currentTimeMillis(), val cutId: UUID? = null) : GaplessEvent()
+    public data class Started(
+        val asset: GaplessAsset,
+        val playbackId: UUID,
+        override val timestamp: Long = System.currentTimeMillis(),
+        val cutId: UUID? = null,
+        val cutLatencyMs: Long? = null,
+    ) : GaplessEvent()
 
     /**
      * The asset was replaced on screen. Emitted just before the [Started] of what replaced it. An

@@ -6,7 +6,6 @@ import io.screenly.labs.gapless.internal.Framing
 import io.screenly.labs.gapless.internal.PlaybackItem
 import io.screenly.labs.gapless.internal.sameAs
 import io.screenly.labs.gapless.internal.PlayerCommand
-import io.screenly.labs.gapless.internal.CutLead
 import io.screenly.labs.gapless.internal.VideoTimeline
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -234,7 +233,6 @@ public class GaplessController(
 
     // How long this layer's staged cuts to an image, page or other non-video asset take to reach
     // the screen: a timed play of one is committed that much before its start time.
-    private val cutLead = CutLead()
 
     init {
         _layers.value = mapOf(0 to this)
@@ -296,11 +294,11 @@ public class GaplessController(
      * plays. Experimental: see [ExperimentalGaplessApi].
      *
      * An asset whose [startAtMs] is still ahead, of any kind, waits until then to be cut to, so this
-     * can be called early; stage it ahead with [prepareNext] so the cut is seamless. An image, page
-     * or other asset that isn't a video is cut a little early, by as long as this layer's recent
-     * staged cuts to such assets took to reach the screen, so it appears on time. A video is cut at
-     * [startAtMs] and caught up by its timeline. A [start], [play] or [stop] called meanwhile
-     * replaces it, and it is never cut to.
+     * can be called early; stage it ahead with [prepareNext] so the cut is seamless. Every asset is
+     * cut at [startAtMs] and reaches the screen a little after it; [GaplessEvent.Started.cutLatencyMs]
+     * says how long that took, so an app that wants an image or page to appear on time can ask for
+     * it that much earlier. A video is caught up by its timeline instead. A [start], [play] or
+     * [stop] called meanwhile replaces it, and it is never cut to.
      *
      * @param startAtMs When the asset should be cut to, and for a video when its position should
      * be zero, on the controller's clock (the [GaplessClock] given to the constructor,
@@ -364,12 +362,11 @@ public class GaplessController(
      * sharing a clock change layout together. Experimental: see [ExperimentalGaplessApi].
      *
      * The new assets are loaded behind what is on screen, and nothing is cut before [startAtMs], so
-     * this can be called early; stage the list with [prepareNext] before then. At the start time
-     * each layer is cut as a single timed [play] would be: an image, page or other asset that isn't
-     * a video a little early, by as long as its layer's recent staged cuts took to reach the
-     * screen, and a video at [startAtMs], kept on that timeline as it plays unless it has a
+     * this can be called early; stage the list with [prepareNext] before then. Every layer is cut
+     * together at [startAtMs], and a video is kept on that timeline as it plays unless it has a
      * [GaplessAsset.Video.timeline] of its own. Layers left out of [assets] are cleared at
-     * [startAtMs]. An asset already on screen, unchanged, keeps playing as it was.
+     * [startAtMs]. An asset already on screen, unchanged, keeps playing as it was. Each layer's
+     * [GaplessEvent.Started.cutLatencyMs] says how long its cut took to reach the screen.
      *
      * An asset not ready by [startAtMs] is waited for up to [readyTimeoutMs] from the call, or
      * until the start time if that is later, and the layers cut once all are ready, or with those
@@ -524,7 +521,7 @@ public class GaplessController(
                 else -> stagePrepare(intent.asset, announceReady = true)
             }
             is Intent.Play -> {
-                val wait = intent.startAtMs?.let { it - cutLead.leadMs(intent.asset) - clock.nowMs() } ?: 0L
+                val wait = intent.startAtMs?.let { it - clock.nowMs() } ?: 0L
                 if (wait > 0) {
                     heldPlay = scope.launch {
                         delay(wait)
@@ -669,7 +666,6 @@ public class GaplessController(
         if (prepared != null) {
             prepared.anchor(startAtMs)
             prepared.cutId = cutId
-            prepared.timedCutAt = if (startAtMs != null) System.currentTimeMillis() else 0L
             // Already staged: swap synchronously so the Play command is enqueued before anything
             // the resulting Started event causes the host to issue (e.g. prepareNext of the next asset).
             commitPlay(asset, prepared)
@@ -742,7 +738,6 @@ public class GaplessController(
         }
         prepared.cutId = cutId
         prepared.anchor(startAtMs)
-        prepared.timedCutAt = if (startAtMs != null) System.currentTimeMillis() else 0L
         generation++
         transitionJob?.cancel()
         commitPlay(asset, prepared)
@@ -779,21 +774,14 @@ public class GaplessController(
                 when {
                     s.item == null -> null // already showing exactly this
                     // Its failure was already reported. The layer shows nothing in the new layout.
-                    s.failed.isCompleted -> Triple(layer, Intent.Stop, 0L)
-                    else -> Triple(layer, Intent.GroupPlay(asset, cutId, startAtMs), layer.cutLead.leadMs(asset))
+                    s.failed.isCompleted -> layer to Intent.Stop
+                    else -> layer to Intent.GroupPlay(asset, cutId, startAtMs)
                 }
-            } + (layerControllers.values + this@GaplessController).filter { it !in used }.map { Triple(it, Intent.Stop, 0L) }
-            if (startAtMs == null) {
-                // Nothing suspends here, so the cuts are queued back to back.
-                cuts.forEach { (layer, intent, _) -> layer.intents.trySend(intent) }
-                return@launch
-            }
-            // Each layer at its own moment: a still early by its layer's lead, the rest on time.
-            for ((layer, intent, leadMs) in cuts.sortedByDescending { it.third }) {
-                val wait = startAtMs - leadMs - clock.nowMs()
-                if (wait > 0) delay(wait)
-                layer.intents.trySend(intent)
-            }
+            } + (layerControllers.values + this@GaplessController).filter { it !in used }.map { it to Intent.Stop }
+            val wait = startAtMs?.let { it - clock.nowMs() } ?: 0L
+            if (wait > 0) delay(wait)
+            // Nothing suspends here, so the cuts are queued back to back.
+            cuts.forEach { (layer, intent) -> layer.intents.trySend(intent) }
         }
     }
 
@@ -907,6 +895,7 @@ public class GaplessController(
      */
     private fun commitPlay(asset: GaplessAsset, item: PlaybackItem) {
         stopReadyWatch()
+        item.committedAt = System.currentTimeMillis()
         sendCommand(PlayerCommand.Play(item))
 
         currentAsset = asset
@@ -949,12 +938,13 @@ public class GaplessController(
         showTimeoutJob = null
 
         endShown(except = item)
-        if (item.timedCutAt != 0L && startedAt != null) cutLead.learn(item, startedAt - item.timedCutAt)
         item.startedAt = startedAt ?: System.currentTimeMillis()
         shownAsset = asset
         shownItem = item
         _currentState.value = GaplessPlaybackState(asset, item.playbackId, item.startedAt)
-        eventSink.tryEmit(GaplessEvent.Started(asset, item.playbackId, item.startedAt, cutId = item.cutId))
+        // Only a start the player reported says how long the cut took; a timed-out one doesn't.
+        val latency = startedAt?.let { (it - item.committedAt).coerceAtLeast(0L) }?.takeIf { item.committedAt != 0L }
+        eventSink.tryEmit(GaplessEvent.Started(asset, item.playbackId, item.startedAt, cutId = item.cutId, cutLatencyMs = latency))
     }
 
     /** Emits Ended for what is on screen, unless it is [except]. */

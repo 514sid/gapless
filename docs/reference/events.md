@@ -22,6 +22,11 @@ lifecycleScope.launch {
 }
 ```
 
+`Started.cutLatencyMs` is how long the cut took to reach the screen, from when the library made it,
+once the asset could be shown, to `timestamp`. It's null when the player never confirmed the start. An
+app timing cuts on a clock can use it to ask for images and pages early; see
+[Asking for an image or page early](sync.md#asking-for-an-image-or-page-early).
+
 ## Cut ids
 
 `start`, `play(asset)` and `play(list)` return a cut id, a `UUID`. The events that cut causes carry it in

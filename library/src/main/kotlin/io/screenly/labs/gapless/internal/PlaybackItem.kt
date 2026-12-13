@@ -8,8 +8,8 @@ internal sealed class PlaybackItem {
     var preparedAt: Long = 0L
     var startedAt: Long = 0L
 
-    /** Wall-clock time a timed play committed this item's cut, staged; 0 if it wasn't one. */
-    var timedCutAt: Long = 0L
+    /** When the cut to this item was made, wall clock; 0 until then. */
+    var committedAt: Long = 0L
 
     /** The cut that plays this item, set once a play or start asks for it; null if none did. */
     var cutId: UUID? = null

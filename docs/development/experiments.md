@@ -179,6 +179,8 @@ The display delay couldn't be judged. `samples/sync/compare.py` works from what 
 
 Dropped: the lead for video, and the display delay. Kept: the hold for every kind of asset, the lead for images, pages and other assets that aren't video, and calling `play` a few hundred milliseconds ahead.
 
+Later moved out of the library. The lead was a decision the library made by itself from what it had seen, so it now reports each cut's latency in `Started.cutLatencyMs` and the app asks for an image or page that much early. The sample's sync runner learns the lead the same way the library did. On the two TCL TVs, mixed playlist, 150 s: images 2 to 4 ms late and pages 8 to 10 ms late at the median, against 3 ms and 5 to 7 ms with the lead in the library and 12 to 16 ms with none. The TVs stayed within a frame of each other on all 30 slots.
+
 ### Green frames at hard cuts (#131)
 
 Some decoders show a green frame when they draw before their first full picture. Recording forced hard cuts on TextureView, every frame checked, found none on the TCL TVs or the Xiaomi stick. The frame scanner stays in `samples/check/record.sh` for future recordings.

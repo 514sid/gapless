@@ -43,12 +43,33 @@ manager.prepareNext(nextLayout)                       // a few seconds ahead
 manager.play(nextLayout, startAtMs = slotStart)       // a few hundred ms ahead
 ```
 
-Nothing is cut before the start time. At it, each layer is cut as a single timed `play` would be:
-an image or page a little early so it appears on time, a video at the start time and kept on that
-timeline. Layers left out of the list are cleared at the start time, and an asset already on
+Nothing is cut before the start time. At it, every layer is cut together, and a video is kept on
+that timeline. Layers left out of the list are cleared at the start time, and an asset already on
 screen, unchanged, keeps playing. An asset that isn't ready by then is waited for, up to
 `readyTimeoutMs` from the call. A `play`, `start` or `stop` of a layer's own in the meantime
 replaces that layer's part of the change.
+
+## Asking for an image or page early
+
+A cut reaches the screen a little after it's made. Each `Started` says how long that took in
+`cutLatencyMs`, measured from the cut to the asset on screen, or null if the player never confirmed
+it. A video doesn't need to be asked for early, because its timeline catches it up. For an image or
+page to appear on time, keep a running figure of the latency and ask for it that much earlier:
+
+```kotlin
+var stillLeadMs = 0L
+controller.events.collect { event ->
+    if (event is GaplessEvent.Started && event.asset !is GaplessAsset.Video) {
+        event.cutLatencyMs?.takeIf { it <= 500 }?.let { stillLeadMs = (stillLeadMs * 2 + it) / 3 }
+    }
+}
+// for each slot
+val lead = if (next is GaplessAsset.Video) 0L else stillLeadMs
+controller.play(next, startAtMs = slotStart - lead)
+```
+
+The sample app's `SyncedRunner` does this. A timed layout change cuts every layer at the one start
+time it's given.
 
 ## A video's own timeline
 
