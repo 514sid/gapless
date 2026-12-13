@@ -1277,6 +1277,167 @@ class GaplessControllerTest {
         assertEquals(1, h.eventsOf<GaplessEvent.Started>().count { it.asset.id == "a" }, "the clip kept playing")
     }
 
+    // Cut ids
+
+    @Test
+    fun `play returns the cut id its Started and the Ended it causes carry`() = runTest {
+        val h = started(video("a"))
+
+        val cut = h.controller.play(video("b"))
+        settle()
+
+        assertEquals(cut, h.eventsOf<GaplessEvent.Started>().last().cutId)
+        val ended = h.eventsOf<GaplessEvent.Ended>().single()
+        assertEquals("a", ended.asset.id)
+        assertEquals(cut, ended.cutId)
+    }
+
+    @Test
+    fun `start returns the cut id of the first Started`() = runTest {
+        val h = Harness(this)
+        runCurrent()
+
+        val cut = h.controller.start(video("a"))
+        settle()
+
+        assertEquals(cut, h.eventsOf<GaplessEvent.Started>().single().cutId)
+    }
+
+    @Test
+    fun `a staged asset played takes the cut id of the play`() = runTest {
+        val h = started(video("a"))
+        h.controller.prepareNext(video("b"))
+        runCurrent()
+
+        val cut = h.controller.play(video("b"))
+        runCurrent()
+
+        assertEquals(cut, h.plays.last().cutId)
+        assertEquals(cut, h.eventsOf<GaplessEvent.Started>().last().cutId)
+    }
+
+    @Test
+    fun `every layer cut by one play of a list has its cut id`() = runTest {
+        val h = started(video("a"))
+        h.controller.start(ticker("t"))
+        commandsOf(h, 1)
+        settle()
+        val startedBefore = h.eventsOf<GaplessEvent.Started>().size
+
+        val cut = h.controller.play(listOf(video("b"), ticker("t2")))
+        runCurrent()
+        h.ready += h.prepares.last().playbackId
+        settle()
+
+        val started = h.eventsOf<GaplessEvent.Started>().drop(startedBefore)
+        assertEquals(setOf("b", "t2"), started.map { it.asset.id }.toSet())
+        assertTrue(started.all { it.cutId == cut }, "both layers carry the cut id: $started")
+        assertTrue(h.eventsOf<GaplessEvent.Ended>().all { it.cutId == cut })
+    }
+
+    @Test
+    fun `a play waiting on an asset that fails to load reports the failure with its cut id`() = runTest {
+        val h = started(video("a"))
+
+        val cut = h.controller.play(video("b"))
+        runCurrent()
+        h.controller.onPreloadError("b", "404")
+        runCurrent()
+
+        assertEquals(cut, h.eventsOf<GaplessEvent.PreloadError>().single().cutId)
+    }
+
+    @Test
+    fun `a staged asset that fails to load reports the failure with no cut id`() = runTest {
+        val h = started(video("a"))
+
+        h.controller.prepareNext(video("b"))
+        runCurrent()
+        h.controller.onPreloadError("b", "404")
+        runCurrent()
+
+        assertNull(h.eventsOf<GaplessEvent.PreloadError>().single().cutId)
+    }
+
+    // Ready
+
+    @Test
+    fun `a staged asset reports Ready once it can be shown`() = runTest {
+        val h = started(video("a"))
+
+        h.controller.prepareNext(video("b"))
+        runCurrent()
+        assertTrue(h.eventsOf<GaplessEvent.Ready>().isEmpty(), "not ready while it loads")
+
+        advanceTimeBy(500)
+        h.ready += h.prepares.last().playbackId
+        advanceTimeBy(50)
+        runCurrent()
+
+        val ready = h.eventsOf<GaplessEvent.Ready>().single()
+        assertEquals("b", ready.asset.id)
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(1, h.eventsOf<GaplessEvent.Ready>().size, "reported once")
+    }
+
+    @Test
+    fun `an asset cut to before it is ready reports no Ready`() = runTest {
+        val h = started(video("a"))
+        h.controller.prepareNext(video("b"))
+        runCurrent()
+
+        h.controller.play(video("b"))
+        runCurrent()
+        h.ready += h.prepares.last().playbackId
+        settle()
+
+        assertTrue(h.eventsOf<GaplessEvent.Ready>().isEmpty())
+    }
+
+    @Test
+    fun `an asset replaced by another staging reports no Ready, the new one does`() = runTest {
+        val h = started(video("a"))
+        h.controller.prepareNext(video("b"))
+        runCurrent()
+        val first = h.prepares.last().playbackId
+
+        h.controller.prepareNext(video("c"))
+        runCurrent()
+        h.ready += first
+        h.ready += h.prepares.last().playbackId
+        advanceTimeBy(50)
+        runCurrent()
+
+        assertEquals(listOf("c"), h.eventsOf<GaplessEvent.Ready>().map { it.asset.id })
+    }
+
+    @Test
+    fun `a staged asset that fails to load reports no Ready`() = runTest {
+        val h = started(video("a"))
+        h.controller.prepareNext(video("b"))
+        runCurrent()
+
+        h.controller.onPreloadError("b", "404")
+        runCurrent()
+        h.ready += h.prepares.last().playbackId
+        advanceTimeBy(50)
+        runCurrent()
+
+        assertTrue(h.eventsOf<GaplessEvent.Ready>().isEmpty())
+    }
+
+    @Test
+    fun `an asset a layout keeps on screen is ready at once`() = runTest {
+        val a = video("a")
+        val h = started(a)
+
+        h.controller.prepareNext(listOf(a, ticker("t")))
+        runCurrent()
+
+        assertEquals(listOf("a"), h.eventsOf<GaplessEvent.Ready>().map { it.asset.id })
+    }
+
     @Test
     fun `staging the asset on screen on its own stages it again, to loop it`() = runTest {
         val a = video("a")

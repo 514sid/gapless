@@ -7,6 +7,9 @@ internal sealed class PlaybackItem {
     val playbackId: UUID = UUID.randomUUID()
     var preparedAt: Long = 0L
     var startedAt: Long = 0L
+
+    /** The cut that plays this item, set once a play or start asks for it; null if none did. */
+    var cutId: UUID? = null
     var assetId: String = ""
 
     /**

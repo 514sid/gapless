@@ -6,6 +6,7 @@
 
 | Event | Means | A player usually |
 | --- | --- | --- |
+| `Ready` | an asset staged with `prepareNext` can be shown | cuts early, or stops waiting, if it decides cuts by readiness |
 | `Started` | the asset is on screen, at `timestamp` | records proof of play, starts its own timer for images and pages |
 | `Ended` | it left the screen | nothing |
 | `Completed` | a clip reached its end, or an animation its last loop | plays the next asset, if it schedules by clip length |
@@ -66,4 +67,4 @@ Judge "low" per device. A TV with about 1 GB of memory ran all the scenarios wit
 
 ## Proof of play
 
-`Started` is sent when the first frame is on screen, not when the asset was asked for, and carries the playback id that the later events for the same play share. Record `Started` and the `Ended` with the same playback id, and you have when the asset was on screen. One caveat: if the player can't confirm the first frame within `readyTimeoutMs` of the cut, `Started` is sent anyway, so a `Started` followed closely by a `PlaybackError` for the same playback id may not have shown anything. Time slots from `Started.timestamp`, not from when you called `play()`, so a slow start doesn't cut the end off the clip.
+`Started` is sent when the first frame is on screen, not when the asset was asked for, and carries the playback id that the later events for the same play share. Record `Started` and the `Ended` with the same playback id, and you have when the asset was on screen. One caveat: if the player can't confirm the first frame within `readyTimeoutMs` of the cut, `Started` is sent anyway, so a `Started` followed closely by a `PlaybackError` for the same playback id may not have shown anything. Time slots from `Started.timestamp`, not from when you called `play()`, so a slow start doesn't cut the end off the clip. To tie a `Started` to the call that caused it, compare its `cutId` with what `play()` returned; all layers of one layout change share it.

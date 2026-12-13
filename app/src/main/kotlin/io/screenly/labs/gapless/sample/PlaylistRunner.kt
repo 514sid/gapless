@@ -52,7 +52,7 @@ class PlaylistRunner(
         when (event) {
             is GaplessEvent.Started -> {
                 log(
-                    "Started: ${event.asset.id} [${event.playbackId}], " +
+                    "Started: ${event.asset.id} [${event.playbackId}] cut ${event.cutId}, " +
                         "began ${System.currentTimeMillis() - event.timestamp}ms before this event",
                 )
                 awaiting = null
@@ -67,7 +67,8 @@ class PlaylistRunner(
                     playNext()
                 }
             }
-            is GaplessEvent.Ended -> log("Ended: ${event.asset.id} [${event.playbackId}]")
+            is GaplessEvent.Ended -> log("Ended: ${event.asset.id} [${event.playbackId}] cut ${event.cutId}")
+            is GaplessEvent.Ready -> log("Ready: ${event.asset.id} after ${event.elapsedMs}ms")
             // The schedule cuts on the slot's duration; this only shows a clip ended before that.
             is GaplessEvent.Completed -> log("Completed: ${event.asset.id} [${event.playbackId}]")
             is GaplessEvent.PlaybackError -> {
@@ -126,6 +127,7 @@ class PlaylistRunner(
             is GaplessEvent.PreloadError -> asset
             is GaplessEvent.DecoderLimitReached -> asset
             is GaplessEvent.Recovered -> asset
+            is GaplessEvent.Ready -> asset
         }
 
     private val prefix = if (name.isEmpty()) "" else "[$name] "

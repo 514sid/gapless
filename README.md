@@ -416,10 +416,42 @@ lifecycleScope.launch {
             is GaplessEvent.DecoderLimitReached ->
                 log("No decoder within the limit of ${event.maxVideoDecoders} for ${event.asset.id}")
             is GaplessEvent.Recovered     -> log("Retried ${event.asset.id} after ${event.cause}: ${event.message}")
+            is GaplessEvent.Ready         -> log("Staged and ready: ${event.asset.id} after ${event.elapsedMs}ms")
         }
     }
 }
 ```
+
+#### Cut ids
+
+`start`, `play(asset)` and `play(list)` return a cut id, a `UUID`. The events that cut causes carry it in
+`cutId`: the `Started` of what it cut to, the `Ended` of what it replaced, and a `PreloadMissed`,
+`PreloadError` or `PlaybackError` of the asset it was cutting to. Every layer cut by one `play(list)` has
+the same id, so an app can tell one layout change from several layer changes, and match each event to the
+call that caused it.
+
+```kotlin
+val cut = controller.play(listOf(video, ticker))
+controller.events.filter { it is GaplessEvent.Started && it.cutId == cut }.take(2).collect { /* the new layout is up */ }
+```
+
+`cutId` is null for events no call of the app's caused, such as the player picking up where it was after
+its activity was recreated, and on a `PreloadError` of an asset that was only staged.
+
+#### Deciding when to cut with `Ready`
+
+An asset staged with `prepareNext` reports `Ready` once it can be shown, that is, once a `play` of it would
+cut at once. With that, the app chooses what to do at a slot's end:
+
+- Cut as soon as the next asset is ready, for content that should change as early as it can.
+- Cut at the scheduled time whatever happens, and accept a hard cut or a late start.
+- Cut at the scheduled time if the next asset is ready, otherwise wait for `Ready` up to a limit, then cut.
+
+`Ready` comes once per staging, and not for an asset cut to or replaced before it was ready, or one that
+fails to load (`PreloadError` instead). With `prepareNext(list)` each asset reports its own, and one already
+on screen that the list's `play` keeps is ready at once. A TV input can't be staged, so it is ready at once
+too. With hard cuts, a staged video is ready at once as well: its decoder opens only at the cut, so the cut
+doesn't wait for it, but it still holds the last frame while that decoder opens.
 
 Every `play(asset)` ends in `Started` for that asset, in `PreloadError` for it, or in `PlaybackError` if it
 fails after the cut but before it shows, unless a later call supersedes it. A host whose schedule runs off `Started` must also move on after `PlaybackError` and after a
