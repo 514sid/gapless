@@ -427,6 +427,41 @@ HUNG_PAGE = """<!doctype html>
 """
 
 
+# Two tracks for the background audio channel (GaplessAudio), with ID3 tags and cover art. They
+# aren't assets of a visual layer, so they stay out of the manifest; the sample app plays them
+# with --es audio music. Both hold the same note at the joins, so a gap between them is a click.
+TRACKS = [
+    dict(id="audio_track_a", title="Sample track A", artist="Gapless", album="Samples", notes=[440, 554, 659, 554], color=(40, 90, 160)),
+    dict(id="audio_track_b", title="Sample track B", artist="Gapless", album="Samples", notes=[440, 349, 392, 523], color=(160, 70, 40)),
+]
+TRACK_NOTE_SECONDS = 3
+
+
+def render_tracks(out_dir, wanted):
+    for t in TRACKS:
+        if not wanted(t["id"]):
+            continue
+        print(f"track {t['id']}", flush=True)
+        cover = os.path.join(out_dir, f"{t['id']}_cover.png")
+        img = Image.new("RGB", (300, 300), t["color"])
+        draw = ImageDraw.Draw(img)
+        label(draw, (150, 150), t["title"], font(28), anchor="mm")
+        img.save(cover)
+        # Each note is a sine; the track starts and ends on 440 Hz.
+        parts = "+".join(f"sin(2*PI*{f}*t)*between(t,{i * TRACK_NOTE_SECONDS},{(i + 1) * TRACK_NOTE_SECONDS})"
+                         for i, f in enumerate(t["notes"] + [440]))
+        seconds = TRACK_NOTE_SECONDS * (len(t["notes"]) + 1)
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y",
+                        "-f", "lavfi", "-i", f"aevalsrc='0.3*({parts})':s=44100:d={seconds}",
+                        "-i", cover, "-map", "0:a", "-map", "1:v",
+                        "-c:a", "libmp3lame", "-b:a", "128k", "-c:v", "png", "-disposition:v", "attached_pic",
+                        "-id3v2_version", "3",
+                        "-metadata", f"title={t['title']}", "-metadata", f"artist={t['artist']}",
+                        "-metadata", f"album={t['album']}",
+                        os.path.join(out_dir, f"{t['id']}.mp3")], check=True)
+        os.remove(cover)
+
+
 def render_broken(out_dir, wanted):
     """Writes the damaged files and returns their manifest entries."""
     good_video = os.path.join(out_dir, "h264_1080p30.mp4")
@@ -748,6 +783,7 @@ def main():
     # The same page laid out at 1920x1080 CSS pixels and scaled to the player.
     assets.append(dict(id="web_viewport_1920", file="web_viewport_check.html", mimeType="text/html",
                        width=1920, height=1080, durationMs=WEB_SECONDS * 1000))
+    render_tracks(args.out, wanted)
     broken = render_broken(args.out, wanted)
     broken_ids = [b["id"] for b in broken] + [v["id"] for v in VIDEOS if v.get("broken")]
     assets += broken

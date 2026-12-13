@@ -17,7 +17,7 @@ What to watch for:
 - **AV1 isn't everywhere.** The Fire, Xiaomi and TCL devices decode it at 1080p; RK3528 and Allwinner H616 boxes don't.
 - **Frame rates above the display's.** A 60 fps clip on a display mode at 30 Hz, or 120 fps on 60 Hz, shows only the frames the display has refreshes for. That isn't a fault, but it wastes decoding. Don't use 120 fps for signage.
 - **Above 4K** plays only where the device declares it, and two decoders that size at once are beyond nearly all of them.
-- **Sound-only files** (an MP3 given as a video) play over the asset's background colour. If that isn't what you meant, filter them out.
+- **Sound-only files** (an MP3 given as a video) play over the asset's background colour. If that isn't what you meant, filter them out. Background music and announcements belong on a `GaplessAudio` channel instead, which plays them apart from the screen. See [Background audio](../../README.md#background-audio).
 
 ### Encode every clip alike
 

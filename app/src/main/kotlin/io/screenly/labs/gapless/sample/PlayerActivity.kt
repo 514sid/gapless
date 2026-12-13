@@ -62,6 +62,8 @@ class PlayerActivity : ComponentActivity() {
         const val EXTRA_KINDS2 = "kinds2"
         const val EXTRA_LAYOUTS = "layouts"
         const val EXTRA_INPUT = "input"
+        const val EXTRA_AUDIO = "audio"
+        const val EXTRA_AUDIO_VOLUME = "audio_volume"
         const val EXTRA_SURFACE = "surface"
         const val EXTRA_RTSP_TCP = "rtspTcp"
         const val EXTRA_URL_MS = "urlMs"
@@ -87,6 +89,14 @@ class PlayerActivity : ComponentActivity() {
         const val EXTRA_SERVER = "server"
         const val EXTRA_HEADER = "header"
         private const val DEFAULT_PLAYLIST = "mixed"
+    }
+
+    private var music: BackgroundMusic? = null
+
+    override fun onDestroy() {
+        music?.close()
+        music = null
+        super.onDestroy()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -123,6 +133,11 @@ class PlayerActivity : ComponentActivity() {
             .withInput(resolveInput(intent.getStringExtra(EXTRA_INPUT)))
             // native_clock, a clock drawn in Compose, can be named in --es ids like any sample.
             .withNativeClock()
+        // --es audio music loops two tracks on a background audio channel, beside whatever plays
+        // on screen; --ef audio_volume sets its volume (default 1).
+        if (intent.getStringExtra(EXTRA_AUDIO) == "music") {
+            music = BackgroundMusic(applicationContext, lifecycleScope, intent.getFloatExtra(EXTRA_AUDIO_VOLUME, 1f)).also { it.start() }
+        }
         val playlistName = intent.getStringExtra(EXTRA_PLAYLIST) ?: DEFAULT_PLAYLIST
         val volume = intent.getFloatExtra(EXTRA_VOLUME, 1f)
         val showClock = intent.getBooleanExtra(EXTRA_CLOCK, false)

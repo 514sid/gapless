@@ -37,12 +37,13 @@ A seamless cut: the next clip is prepared on the hidden slot and rendered to its
 - **Images** (`internal/image`) keep two Coil slots composed. The hidden one loads the next image. An image is preloaded at the layer's size, and its slot's own request then hits the cache.
 - **Pages** (`internal/web`) keep two WebViews, made on the first page so that a device without a usable WebView fails only its pages. `WebStateMachine` replaces a WebView whose renderer crashed, and on Android 10 and later kills one that hung.
 - **App content** (`internal/content`) keeps two slots, as images do. The staged composable is composed at zero alpha in the slot not on screen, and counts as ready once it has been laid out. `Started` follows two frames after its cut, when it has been drawn.
+- **Background audio** (`internal/audio`) isn't an engine of the orchestrator. `GaplessAudio` owns one ExoPlayer with no video renderer in use and no audio focus, and keeps its playlist to the track playing and the one staged after it. `AudioChannel` holds the logic (which play is current, which is next, the events) against an `AudioEngine` interface, so it is tested without a player.
 - **TV inputs** (`internal/input`) have one TvView, composed only while an input is shown: a composed SurfaceView cuts its area out of the layers below even when idle. Nothing is staged. The orchestrator keeps the outgoing asset up as a cover until `InputStateMachine` reports the picture, and the input is tuned in the view's factory, so playing the same input again keeps the TvView and its tuning.
 
 ## Threads
 
 - The engines, the slots and the views are main-thread only.
-- Each ExoPlayer does its playback work on its own `PlaybackThread`, and its listener callbacks come back on the main thread. A few things run on the playback thread, such as the frame metadata listener; they're marked in the code.
+- Each video ExoPlayer does its playback work on its own `PlaybackThread`, and its listener callbacks come back on the main thread. A few things run on the playback thread, such as the frame metadata listener; they're marked in the code.
 - The controller processes commands on one coroutine in the app's scope.
 
 ## Where the README fits
