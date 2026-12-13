@@ -17,7 +17,7 @@ What to watch for:
 - **AV1 isn't everywhere.** The Fire, Xiaomi and TCL devices decode it at 1080p; RK3528 and Allwinner H616 boxes don't.
 - **Frame rates above the display's.** A 60 fps clip on a display mode at 30 Hz, or 120 fps on 60 Hz, shows only the frames the display has refreshes for. That isn't a fault, but it wastes decoding. Don't use 120 fps for signage.
 - **Above 4K** plays only where the device declares it, and two decoders that size at once are beyond nearly all of them.
-- **Sound-only files** (an MP3 given as a video) play over the asset's background colour. If that isn't what you meant, filter them out. Background music and announcements belong on a `GaplessAudio` channel instead, which plays them apart from the screen. See [Background audio](../../README.md#background-audio).
+- **Sound-only files** (an MP3 given as a video) play over the asset's background colour. If that isn't what you meant, filter them out. Background music and announcements belong on a `GaplessAudio` channel instead, which plays them apart from the screen. See [Background audio](../reference/audio.md).
 
 ### Encode every clip alike
 
@@ -40,7 +40,7 @@ Measured on TextureView, six cuts each, on 2026-12-12:
 
 The first number is how long the outgoing clip's last frame stayed up beyond its own duration (95th percentile); the second is the most frames of the new clip that never showed in its first half second, at any cut.
 
-Streams (HLS, DASH, RTSP), clips with other request headers, a change between sound and muted, and clips played by a trigger long before the current one ends don't queue; see the README's [Reusing one decoder](../../README.md#reusing-one-decoder).
+Streams (HLS, DASH, RTSP), clips with other request headers, a change between sound and muted, and clips played by a trigger long before the current one ends don't queue; see [Reusing one decoder](../reference/layers.md#reusing-one-decoder).
 
 One way to encode alike, with ffmpeg:
 
@@ -62,24 +62,24 @@ Transcode at upload, in your content pipeline, rather than hoping users export a
 
 ## Pages
 
-- Give a page a fixed viewport (`viewportWidth`, `viewportHeight`) if it was designed for one screen size, so it lays out the same on every device. See [Laying a page out at its own size](../../README.md#laying-a-page-out-at-its-own-size).
+- Give a page a fixed viewport (`viewportWidth`, `viewportHeight`) if it was designed for one screen size, so it lays out the same on every device. See [Laying a page out at its own size](../reference/web.md#laying-a-page-out-at-its-own-size).
 - The page gets the WebView's own user agent, so some sites serve their mobile layout. Set `userAgent` if you need the desktop one.
-- A page that loads data before it's presentable can say when it's ready; see [Showing a page only when it is ready](../../README.md#showing-a-page-only-when-it-is-ready).
+- A page that loads data before it's presentable can say when it's ready; see [Showing a page only when it is ready](../reference/web.md#showing-a-page-only-when-it-is-ready).
 - A page that plays its own video uses a decoder too, which counts against the device even though the library doesn't manage it.
-- An overlay page (lower third, clock, ticker) sets no background on `html` and `body` and is played with a fully transparent `backgroundColor`, so the layers below show through. See `backgroundColor` under [`GaplessAsset`](../../README.md#gaplessasset) in the README.
+- An overlay page (lower third, clock, ticker) sets no background on `html` and `body` and is played with a fully transparent `backgroundColor`, so the layers below show through. See `backgroundColor` under [`GaplessAsset`](../reference/assets.md).
 - Video with transparency has to play inside such a page, as a WebM with VP9 alpha in a `<video>` tag. A video asset is always opaque, whatever it was encoded with.
 
 ## App content
 
 - Text and data the app already has, such as a clock, a queue, prices or a menu, are cheaper as a `GaplessAsset.Content` composable than as a page: no WebView or page load, which matters most on sticks with 1 to 2 GB of memory.
 - Use a page instead when the content comes from a CMS as HTML, or needs to change without an app update.
-- A `Content` asset replayed in a layout with the same `id`, `revision`, placement and background stays on screen, even if its composable was built afresh. Bump `revision` to swap in a new composable. See [App content](../../README.md#app-content).
+- A `Content` asset replayed in a layout with the same `id`, `revision`, placement and background stays on screen, even if its composable was built afresh. Bump `revision` to swap in a new composable. See [App content](../reference/assets.md#app-content).
 
 ## TV inputs
 
 - An HDMI input shows as a `GaplessAsset.Input` on TVs whose maker provides a TV input service. Check `TvInputManager.getTvInputList` on the target model before planning a layout around one; sticks and boxes have none.
 - It sits beneath every other layer, so put pages and images around it or over it, never under it.
-- Turn HDMI-CEC off on the device feeding the input. Otherwise it can switch the TV to its own input app and push your app off the screen. See [TV inputs](../../README.md#tv-inputs).
+- Turn HDMI-CEC off on the device feeding the input. Otherwise it can switch the TV to its own input app and push your app off the screen. See [TV inputs](../reference/assets.md#tv-inputs).
 
 ## Live streams
 

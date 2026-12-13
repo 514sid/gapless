@@ -9,7 +9,7 @@ When a change adds behaviour, ask whether it depends on the content, the custome
 Things that were tried in the library and moved out:
 
 - Switching a device to hard cuts after repeated decoder losses. The library forgot on restart and the app never heard. Now it's reported as `Recovered`, and the app sets `hardCuts`.
-- Staging without a decoder when memory looked low. The library's guess was wrong on a TV that plays fine with little free memory. Now the README shows apps how to react to `onTrimMemory`.
+- Staging without a decoder when memory looked low. The library's guess was wrong on a TV that plays fine with little free memory. Now the [player reference](../reference/player.md) shows apps how to react to `onTrimMemory`.
 - A desktop user agent for pages. That's a choice per site, so the default is the WebView's own.
 
 Things that stay in, because the app couldn't do them without reaching inside the player:

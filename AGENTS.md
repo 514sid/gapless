@@ -6,7 +6,7 @@ There are two guides, for two kinds of work.
 
 ## Building a signage app on the library
 
-Read [docs/signage](docs/signage/README.md). It covers what the library does and what the app has to do, how to choose a configuration for a device, how to prepare content, how to react to events, keeping a player alive on a device, and the traps found on real hardware. The README is the API reference. [docs/devices](docs/devices/README.md) has what works on each device tested.
+Read [docs/signage](docs/signage/README.md). It covers what the library does and what the app has to do, how to choose a configuration for a device, how to prepare content, how to react to events, keeping a player alive on a device, and the traps found on real hardware. [docs/reference](docs/reference/README.md) is the API reference; the README is a features overview. [docs/devices](docs/devices/README.md) has what works on each device tested.
 
 ## Working on the library
 
@@ -22,4 +22,4 @@ Before committing:
 - `./gradlew :app:assembleDebug :devicetest:assembleDebug :devicetest:assembleDebugAndroidTest` for changes to the sample or scenario apps
 - `devicetest/run.py` on a device for any change to playback
 
-Keep both guides current. A change that alters behaviour updates the README, and the signage guide too if it changes advice for app developers. Keep details of any one test setup out of the repo: device addresses, which devices share a TV, local network layout.
+Keep both guides current. A change that alters behaviour updates the API reference in `docs/reference`, the README's features list if it adds or removes a feature, and the signage guide too if it changes advice for app developers. Keep details of any one test setup out of the repo: device addresses, which devices share a TV, local network layout.

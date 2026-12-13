@@ -4,9 +4,9 @@
 
 | Change | Also update |
 | --- | --- |
-| A new option in `GaplessVideoConfig` or `GaplessWebConfig` | its KDoc, the README's options list, whether it applies to running players (`withoutLiveSettings`), the sample app's launch extras if it's worth trying on a device, and [configuration](../signage/configuration.md) if it changes advice |
-| A new event, or a field on one | its KDoc, the README's `GaplessEvent` section, the sample app's event log, and [events](../signage/events.md). A new subclass of the sealed `GaplessEvent` breaks an exhaustive `when` in every app: say so in the release notes |
-| A change in what plays, how, or when | the README section for it, and the signage guide page that gives advice on it |
+| A new option in `GaplessVideoConfig` or `GaplessWebConfig` | its KDoc, the options list in [player](../reference/player.md), whether it applies to running players (`withoutLiveSettings`), the sample app's launch extras if it's worth trying on a device, and [configuration](../signage/configuration.md) if it changes advice |
+| A new event, or a field on one | its KDoc, the [`GaplessEvent` reference](../reference/events.md), the sample app's event log, and [events](../signage/events.md). A new subclass of the sealed `GaplessEvent` breaks an exhaustive `when` in every app: say so in the release notes |
+| A change in what plays, how, or when | the reference page for it, and the signage guide page that gives advice on it |
 | A fix for something seen on a device | a unit test from the device's sequence, a device scenario if none would have caught it, and [traps](../signage/traps.md) if apps could hit it |
 | A new sample file | `samples/generate.py`, which writes `samples.json`; never edit the manifest by hand, since the next run of the generator overwrites it |
 | A new device scenario | `Scenario.kt`, a `@Test` method in `Scenarios.kt`, and [device scenarios](../device-scenarios.md) |

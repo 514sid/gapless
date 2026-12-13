@@ -1,6 +1,6 @@
 ---
 name: device-test
-description: Test the gapless library on a real Android device (TV, stick, signage player) and report what was measured. Use when asked to test, check, verify or soak the library or the sample app on a device or on new hardware, to compare devices, to check synced playback between devices, or to add a device to the README's "Tested on" table. Covers four kinds of test (quick, normal, soak, sync), a screen recording for visual bugs, what each one measures and how to read the result.
+description: Test the gapless library on a real Android device (TV, stick, signage player) and report what was measured. Use when asked to test, check, verify or soak the library or the sample app on a device or on new hardware, to compare devices, to check synced playback between devices, or to add a device to the tested devices list. Covers four kinds of test (quick, normal, soak, sync), a screen recording for visual bugs, what each one measures and how to read the result.
 ---
 
 # Testing the library on a device
@@ -32,7 +32,7 @@ The on-device tests in `library/src/androidTest` (`docs/device-tests.md`) are a 
 | Sync | 2 min a run | How far apart are two devices playing one playlist in step? | `samples/check/sync.sh <leader> <follower>` |
 | Recording | 30 s | What does a cut look like, frame by frame? | `samples/check/record.sh` |
 
-The `check.sh` tiers came before the scenarios and measure from the log, cut by cut. Run its quick tier after a change to the video engine or on a device nobody has tried. Run normal before a release and before adding a device to the README. Run a soak on the mode the device will ship with, after normal passes. Sync and the recording are for their own questions and are never part of a routine check.
+The `check.sh` tiers came before the scenarios and measure from the log, cut by cut. Run its quick tier after a change to the video engine or on a device nobody has tried. Run normal before a release and before adding a device to the tested devices list. Run a soak on the mode the device will ship with, after normal passes. Sync and the recording are for their own questions and are never part of a routine check.
 
 Long runs go in the background (`run_in_background`); don't poll them. The check prints one line as each scenario starts.
 

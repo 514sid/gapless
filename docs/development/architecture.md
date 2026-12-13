@@ -46,6 +46,6 @@ A seamless cut: the next clip is prepared on the hidden slot and rendered to its
 - Each video ExoPlayer does its playback work on its own `PlaybackThread`, and its listener callbacks come back on the main thread. A few things run on the playback thread, such as the frame metadata listener; they're marked in the code.
 - The controller processes commands on one coroutine in the app's scope.
 
-## Where the README fits
+## Where the reference fits
 
-The README's [How It Works](../../README.md#how-it-works) is the short version for app developers. This page is for changing the code.
+The API reference's [How it works](../reference/README.md#how-it-works) is the short version for app developers. This page is for changing the code.

@@ -1,6 +1,6 @@
 # Choosing a configuration
 
-Most players need only the defaults. This page is for when they aren't enough: a device that can't run two decoders, video beside busy pages, 4K, or several layers of video. The options themselves are described in the README's [`GaplessPlayer`](../../README.md#gaplessplayer) section.
+Most players need only the defaults. This page is for when they aren't enough: a device that can't run two decoders, video beside busy pages, 4K, or several layers of video. The options themselves are described on the reference's [`GaplessPlayer`](../reference/player.md) page.
 
 ## TextureView or SurfaceView
 

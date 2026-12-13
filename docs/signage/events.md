@@ -1,6 +1,6 @@
 # Reacting to events
 
-`GaplessController.events` is how the library tells the app what happened. A player that logs every event and acts on a few of them can learn a device's quirks in the field, and run through faults without anyone noticing. The full list is in the README's [`GaplessEvent`](../../README.md#gaplessevent) section.
+`GaplessController.events` is how the library tells the app what happened. A player that logs every event and acts on a few of them can learn a device's quirks in the field, and run through faults without anyone noticing. The full list is in the reference's [`GaplessEvent`](../reference/events.md) page.
 
 ## What each event means for a player
 
