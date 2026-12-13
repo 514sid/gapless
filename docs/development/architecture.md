@@ -32,10 +32,11 @@ All code is in `library/src/main/kotlin/io/screenly/labs/gapless`. The public AP
 
 A seamless cut: the next clip is prepared on the hidden slot and rendered to its first frame, paused. At the cut the engine flips the visible slot, starts the clip, and clears the old one. A hard cut: the next clip's source is opened with its video track off, so no decoder opens. At the cut the old clip holds its last frame, the new clip's track turns on, and the clip starts once its first frame is on screen.
 
-## The image and web engines
+## The image, web and input engines
 
 - **Images** (`internal/image`) keep two Coil slots composed. The hidden one loads the next image. An image is preloaded at the layer's size, and its slot's own request then hits the cache.
 - **Pages** (`internal/web`) keep two WebViews, made on the first page so that a device without a usable WebView fails only its pages. `WebStateMachine` replaces a WebView whose renderer crashed, and on Android 10 and later kills one that hung.
+- **TV inputs** (`internal/input`) have one TvView, composed only while an input is shown: a composed SurfaceView cuts its area out of the layers below even when idle. Nothing is staged. The orchestrator keeps the outgoing asset up as a cover until `InputStateMachine` reports the picture, and the input is tuned in the view's factory, so playing the same input again keeps the TvView and its tuning.
 
 ## Threads
 

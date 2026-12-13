@@ -116,6 +116,7 @@ object Media {
             )
             GaplessAsset.Kind.Image -> GaplessAsset.Image(id = id, uri = uri, animationLoops = s.loops, layer = layer, placement = placement)
             GaplessAsset.Kind.Web -> GaplessAsset.Web(id = id, uri = uri, layer = layer, placement = placement)
+            GaplessAsset.Kind.Input -> error("Sample \"$name\" can't be an input")
         }
     }
 

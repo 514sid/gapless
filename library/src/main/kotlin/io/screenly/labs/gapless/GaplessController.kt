@@ -845,6 +845,9 @@ public class GaplessController(
             is GaplessAsset.Image -> {
                 asset.animationLoops?.let { require(it > 0) { "Image \"$id\" animationLoops must be positive" } }
             }
+            is GaplessAsset.Input -> {
+                require(asset.volume in 0f..1f) { "Input \"$id\" volume ${asset.volume} is outside 0.0..1.0" }
+            }
             is GaplessAsset.Web -> {
                 asset.refreshIntervalMs?.let { require(it > 0) { "Web page \"$id\" refreshIntervalMs must be positive" } }
                 asset.javaScriptOrigins?.let { origins ->
@@ -885,6 +888,11 @@ public class GaplessController(
                 viewport = ContentSize.of(g.viewportWidth, g.viewportHeight),
                 framing = framing,
                 requestHeaders = g.requestHeaders,
+            )
+            is GaplessAsset.Input -> PlaybackItem.Input(
+                inputId = g.inputId,
+                volume = g.volume,
+                framing = framing,
             )
         }
         item.assetId = g.id

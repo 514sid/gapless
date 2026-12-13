@@ -67,6 +67,12 @@ Transcode at upload, in your content pipeline, rather than hoping users export a
 - A page that loads data before it's presentable can say when it's ready; see [Showing a page only when it is ready](../../README.md#showing-a-page-only-when-it-is-ready).
 - A page that plays its own video uses a decoder too, which counts against the device even though the library doesn't manage it.
 
+## TV inputs
+
+- An HDMI input shows as a `GaplessAsset.Input` on TVs whose maker provides a TV input service. Check `TvInputManager.getTvInputList` on the target model before planning a layout around one; sticks and boxes have none.
+- It sits beneath every other layer, so put pages and images around it or over it, never under it.
+- Turn HDMI-CEC off on the device feeding the input. Otherwise it can switch the TV to its own input app and push your app off the screen. See [TV inputs](../../README.md#tv-inputs).
+
 ## Live streams
 
 - HLS and DASH play as video assets. RTSP does too, over UDP by default, falling back to TCP after about eight seconds with no video. Set `rtspTransport` to TCP where UDP is known to be filtered or lossy, so the stream doesn't wait out the fallback.

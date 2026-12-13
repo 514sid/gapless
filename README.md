@@ -19,7 +19,7 @@ Amazon Fire TV Stick 4K, Xiaomi TV Stick 4K, a TCL Android TV, and boxes on Rock
 ## Features
 
 - **Zero black frames** — next asset is buffered before the current one finishes
-- **Mixed media** — video (MP4, HLS, DASH, RTSP via ExoPlayer), images (Coil), and web pages (WebView) in the same playlist
+- **Mixed media** — video (MP4, HLS, DASH, RTSP via ExoPlayer), images (Coil), web pages (WebView) and a TV's HDMI inputs (TvView) in the same playlist
 - **Rotation** — built-in 0/90/180/270 degree content rotation without affecting the composable's layout bounds
 
 ---
@@ -223,8 +223,9 @@ val webConfig = remember {
 
 ### `GaplessAsset`
 
-An asset is a `GaplessAsset.Video`, a `GaplessAsset.Image` or a `GaplessAsset.Web` page. Each has only the
-fields that apply to it. All three share these:
+An asset is a `GaplessAsset.Video`, a `GaplessAsset.Image`, a `GaplessAsset.Web` page or a TV's
+`GaplessAsset.Input` (see [TV inputs](#tv-inputs)). Each has only the fields that apply to it. All of them share
+these:
 
 ```kotlin
 id              = "unique-id",          // stable across list updates
@@ -273,13 +274,14 @@ type.
 If your content source gives you MIME types, `GaplessAsset.kindOf(mimeType)` says which type plays it:
 `Kind.Video` for `video/*` and stream types, `Kind.Image` for `image/*`, `Kind.Web` for `text/html` and
 `application/xhtml+xml`, or null for anything else. It ignores case and parameters such as `; charset=utf-8`.
+It never returns `Kind.Input`, which exists for `layerKinds`.
 
 ```kotlin
 val asset = when (GaplessAsset.kindOf(item.mimeType)) {
     GaplessAsset.Kind.Video -> GaplessAsset.Video(item.id, item.url, mimeType = item.mimeType)
     GaplessAsset.Kind.Image -> GaplessAsset.Image(item.id, item.url)
     GaplessAsset.Kind.Web -> GaplessAsset.Web(item.id, item.url, refreshIntervalMs = 60_000)
-    null -> return // not something the player shows
+    GaplessAsset.Kind.Input, null -> return // not something the player shows
 }
 ```
 
@@ -888,6 +890,39 @@ adb shell setprop log.tag.GaplessPlayer VERBOSE   # app sample tag; lasts until 
 ```
 
 ---
+
+## TV inputs
+
+On a TV, `GaplessAsset.Input` shows one of its inputs live, such as an HDMI port with a set-top box on it, in
+a layer like any other asset. Signage around live TV is the usual use: the input in one part of the screen,
+pages and images in the rest.
+
+```kotlin
+val manager = context.getSystemService(TvInputManager::class.java)
+val hdmi = manager?.tvInputList?.firstOrNull { it.type == TvInputInfo.TYPE_HDMI && it.parentId == null } ?: return
+
+controller.play(listOf(
+    GaplessAsset.Input("live-tv", inputId = hdmi.id, volume = 1f, placement = GaplessPlacement(width = 0.75f)),
+    GaplessAsset.Web("side", "https://example.com/side", placement = GaplessPlacement(x = 0.75f, width = 0.25f), layer = 1),
+))
+```
+
+- Only devices whose maker ships a TV input service have inputs. Most TVs do; sticks and boxes don't. An
+  input the device doesn't list is reported as an error at its cut. Only passthrough inputs (HDMI,
+  composite) can be shown, not tuner channels. An HDMI device that HDMI-CEC knows also appears as its own
+  input under its port, named after the device; either id shows that port.
+- An input can't be staged: tuning one takes the TV's video path. At its cut the layer keeps showing what it
+  showed until the input's picture arrives, then `Started` follows. On the TCL TV tested this took 0.55 to
+  0.86 s. An input with no picture after 10 seconds, or one that loses its picture later, is reported with
+  `PlaybackError`.
+- Playing the same input again, as `play(list)` does for a layer whose asset didn't change, keeps it tuned
+  and reports `Started` at once.
+- The input is a SurfaceView, so like SurfaceView video it is drawn beneath every other layer, wherever it
+  is placed, and it can't be shown in a rotated player. Only one input can be shown at a time.
+- `volume` defaults to 0, as for video. The TV routes the input's sound itself.
+- Another device on the same TV can take the screen back with HDMI-CEC: a stick that announces itself as
+  the active source when the TV switches to its port makes the TV open its own input app over yours.
+  Turn HDMI-CEC off on the source device, or on the TV, for the input to stay inside the app.
 
 ## Web Page Support
 

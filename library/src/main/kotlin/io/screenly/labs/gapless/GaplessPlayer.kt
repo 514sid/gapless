@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.layout.onSizeChanged
+import io.screenly.labs.gapless.internal.input.InputPlayer
 import io.screenly.labs.gapless.internal.ActiveContent
 import io.screenly.labs.gapless.internal.PlayerOrchestrator
 import io.screenly.labs.gapless.internal.RotatedContainer
@@ -191,6 +192,9 @@ private fun PlayerLayer(
         val active = orchestrator.activeContent
         val cover = orchestrator.cover
 
+        // First, so whatever covers it while it tunes is drawn over it.
+        InputPlayer(orchestrator.input, Modifier.fillMaxSize())
+
         // Each kind is see-through unless it is what the layer shows, and then only its asset's
         // placement is painted, so the layers below show everywhere else.
         // Keyed by the engine: a rebuilt one has its own views, which an AndroidView composed
@@ -199,7 +203,7 @@ private fun PlayerLayer(
             key(engine) {
                 engine.Content(
                     modifier = Modifier.fillMaxSize(),
-                    visible = active == ActiveContent.VIDEO || orchestrator.videoHold,
+                    visible = active == ActiveContent.VIDEO || cover == ActiveContent.VIDEO || orchestrator.videoHold,
                 )
             }
         }

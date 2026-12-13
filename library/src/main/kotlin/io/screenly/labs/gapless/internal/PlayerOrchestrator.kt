@@ -13,6 +13,7 @@ import io.screenly.labs.gapless.GaplessPlacement
 import io.screenly.labs.gapless.GaplessVideoConfig
 import io.screenly.labs.gapless.GaplessWebConfig
 import io.screenly.labs.gapless.internal.image.ImageStateMachine
+import io.screenly.labs.gapless.internal.input.InputStateMachine
 import io.screenly.labs.gapless.internal.video.DecoderBudget
 import io.screenly.labs.gapless.internal.video.LargeVideoGuard
 import io.screenly.labs.gapless.internal.video.LayerProbe
@@ -33,7 +34,7 @@ internal sealed interface PlayerCommand {
     data object Stop : PlayerCommand
 }
 
-internal enum class ActiveContent { NONE, VIDEO, IMAGE, WEB }
+internal enum class ActiveContent { NONE, VIDEO, IMAGE, WEB, INPUT }
 
 /**
  * Routes [PlayerCommand]s to the per-media state machines.
@@ -71,6 +72,10 @@ internal class PlayerOrchestrator(
         private set
     val image = ImageStateMachine(context, scope)
     val web = WebStateMachine(context, scope, webConfig)
+    val input = InputStateMachine(context)
+
+    /** How far the player is turned, in degrees clockwise. */
+    private var rotation = 0
 
     var activeContent by mutableStateOf(ActiveContent.NONE)
         private set
@@ -135,6 +140,8 @@ internal class PlayerOrchestrator(
             ActiveContent.IMAGE -> image.isPrepareComplete
             ActiveContent.WEB   -> web.pageCommitted
             ActiveContent.VIDEO -> video?.isNextReady == true
+            // Nothing to stage: an input is tuned at its cut.
+            ActiveContent.INPUT -> true
             ActiveContent.NONE  -> false
         }
     }
@@ -178,6 +185,12 @@ internal class PlayerOrchestrator(
             onShown?.invoke(playbackId, null)
             onReplacementShown()
         }
+        input.onError = { message -> onError?.invoke(message) }
+        input.onShown = { playbackId ->
+            onShown?.invoke(playbackId, null)
+            // The input's picture is on its surface; the asset it replaced can go.
+            if (cover != ActiveContent.NONE) coverHandler.postDelayed(::uncover, UNCOVER_DELAY_MS)
+        }
 
         commandJob = scope.launch {
             commands.collect { command -> dispatch(command) }
@@ -220,8 +233,12 @@ internal class PlayerOrchestrator(
             is PlaybackItem.Video -> GaplessAsset.Kind.Video
             is PlaybackItem.Image -> GaplessAsset.Kind.Image
             is PlaybackItem.Web -> GaplessAsset.Kind.Web
+            is PlaybackItem.Input -> GaplessAsset.Kind.Input
         }
-        return if (kind in allow) null else "${kind.name} assets are not allowed in this layer"
+        if (kind !in allow) return "${kind.name} assets are not allowed in this layer"
+        // A TvView is a SurfaceView, which can't be turned.
+        if (item is PlaybackItem.Input && rotation != 0) return "A TV input can't be shown in a rotated player"
+        return null
     }
 
     /**
@@ -261,6 +278,7 @@ internal class PlayerOrchestrator(
 
     /** How far the player is turned, in degrees clockwise, for the pages it loads. */
     fun updateRotation(degrees: Int) {
+        rotation = degrees
         web.pageRotation = degrees
     }
 
@@ -301,6 +319,12 @@ internal class PlayerOrchestrator(
                 if (activeContent != ActiveContent.VIDEO) clearVideo()
                 web.prepare(item)
                 lastPreparedContent = ActiveContent.WEB
+            }
+            is PlaybackItem.Input -> {
+                if (activeContent != ActiveContent.IMAGE) image.clear()
+                if (activeContent != ActiveContent.WEB) web.clear()
+                if (activeContent != ActiveContent.VIDEO) clearVideo()
+                lastPreparedContent = ActiveContent.INPUT
             }
         }
     }
@@ -345,10 +369,18 @@ internal class PlayerOrchestrator(
                 web.play(item)
                 activeContent = ActiveContent.WEB
             }
+            is PlaybackItem.Input -> {
+                input.play(item)
+                activeContent = ActiveContent.INPUT
+            }
         }
 
         if (previous == activeContent) return
-        if (surfaceView && activeContent == ActiveContent.VIDEO && previous != ActiveContent.NONE) {
+        if (activeContent == ActiveContent.INPUT && previous != ActiveContent.NONE) {
+            // Tuning takes most of a second; what the layer showed stays until the picture comes.
+            cover = previous
+            coverHandler.postDelayed(::uncover, INPUT_UNCOVER_TIMEOUT_MS)
+        } else if (surfaceView && activeContent == ActiveContent.VIDEO && previous != ActiveContent.NONE) {
             cover = previous
             coverHandler.postDelayed(::uncover, UNCOVER_TIMEOUT_MS)
         } else {
@@ -371,6 +403,7 @@ internal class PlayerOrchestrator(
         video?.clear()
         image.clear()
         web.clear()
+        input.clear()
     }
 
     /**
@@ -387,6 +420,7 @@ internal class PlayerOrchestrator(
             ActiveContent.VIDEO -> video?.retire()
             ActiveContent.IMAGE -> image.clear()
             ActiveContent.WEB   -> web.clear()
+            ActiveContent.INPUT -> input.clear()
             ActiveContent.NONE  -> Unit
         }
     }
@@ -407,12 +441,15 @@ internal class PlayerOrchestrator(
         video?.release()
         web.release()
         image.clear()
+        input.clear()
     }
 
     private companion object {
         const val TAG = "GaplessPlayer"
         const val UNCOVER_DELAY_MS = 400L
         const val UNCOVER_TIMEOUT_MS = 1_500L
+        // An input that hasn't shown a picture by now is reported; its cover goes a little before.
+        const val INPUT_UNCOVER_TIMEOUT_MS = 8_000L
         const val HOLD_AFTER_SHOWN_MS = 100L
         // Shorter than the engine keeps a retired clip's picture, so the hold never shows it stopped.
         const val HOLD_TIMEOUT_MS = 400L

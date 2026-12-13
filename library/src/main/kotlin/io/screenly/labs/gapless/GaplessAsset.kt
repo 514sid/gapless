@@ -1,7 +1,7 @@
 package io.screenly.labs.gapless
 
 /**
- * A single piece of media to play: a [Video], an [Image] or a [Web] page. The type decides how it
+ * A single piece of media to play: a [Video], an [Image], a [Web] page or a TV [Input]. The type decides how it
  * is rendered. A host that gets a MIME type from its content source can pick the type with
  * [kindOf].
  *
@@ -168,8 +168,40 @@ public sealed interface GaplessAsset {
         override val layer: Int = 0,
     ) : GaplessAsset
 
-    /** Which asset type plays a MIME type. */
-    public enum class Kind { Video, Image, Web }
+    /**
+     * A TV input, such as an HDMI port with a set-top box on it, shown live in a [android.media.tv.TvView].
+     * Only devices whose maker provides a TV input service have inputs: most TVs do, sticks and
+     * boxes don't. List them with [android.media.tv.TvInputManager.getTvInputList]; only
+     * passthrough inputs such as HDMI and composite can be shown, not tuner channels.
+     *
+     * An input can't be staged ahead of its cut: tuning one takes the TV's video path. The layer
+     * keeps showing what it showed until the input's picture arrives, usually within a second,
+     * and [GaplessEvent.Started] comes then. An input that shows no picture within 10 seconds, or
+     * loses it later, is reported with [GaplessEvent.Error]. Like a video on a SurfaceView, an
+     * input is drawn beneath every other layer, it can't be shown in a rotated player, and only
+     * one can be shown at a time. Playing the same input again keeps it tuned.
+     *
+     * @property inputId The input's id, from [android.media.tv.TvInputInfo.getId]. It is also the
+     * asset's [uri].
+     * @property volume The input's sound, from 0.0 (silent) to 1.0 (full). Defaults to 0.0.
+     */
+    public data class Input(
+        override val id: String,
+        val inputId: String,
+        val volume: Float = 0f,
+        override val fit: GaplessFit = GaplessFit.Contain,
+        override val backgroundColor: Int = BLACK,
+        override val placement: GaplessPlacement = GaplessPlacement.Full,
+        override val layer: Int = 0,
+    ) : GaplessAsset {
+        override val uri: String get() = inputId
+
+        /** An input makes no HTTP requests. */
+        override val requestHeaders: Map<String, String> get() = emptyMap()
+    }
+
+    /** Which asset type plays a MIME type, or which a layer allows; see [GaplessAsset.kindOf]. */
+    public enum class Kind { Video, Image, Web, Input }
 
     public companion object {
         private const val BLACK = 0xFF000000.toInt()

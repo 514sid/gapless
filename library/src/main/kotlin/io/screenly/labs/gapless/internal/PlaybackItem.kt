@@ -61,4 +61,11 @@ internal sealed class PlaybackItem {
         /** Sent with the request for the page itself, not the resources it loads. */
         val requestHeaders: Map<String, String> = emptyMap(),
     ) : PlaybackItem()
+
+    /** A TV input such as an HDMI port, shown in a TvView. */
+    data class Input(
+        val inputId: String,
+        val volume: Float = 0f,
+        val framing: Framing = Framing(),
+    ) : PlaybackItem()
 }

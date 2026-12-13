@@ -9,9 +9,12 @@ import org.json.JSONObject
 
 /** An asset and how long the sample app shows it. */
 data class SampleItem(val asset: GaplessAsset, val durationMs: Long) {
-    /** The item with a video's volume set to [volume]; other assets have none. */
-    fun withVolume(volume: Float): SampleItem =
-        if (asset is GaplessAsset.Video) copy(asset = asset.copy(volume = volume)) else this
+    /** The item with a video's or an input's volume set to [volume]; other assets have none. */
+    fun withVolume(volume: Float): SampleItem = when (asset) {
+        is GaplessAsset.Video -> copy(asset = asset.copy(volume = volume))
+        is GaplessAsset.Input -> copy(asset = asset.copy(volume = volume))
+        else -> this
+    }
 
     /** The item shown in [placement], in [layer]. */
     fun placed(placement: GaplessPlacement, layer: Int): SampleItem = copy(
@@ -19,6 +22,7 @@ data class SampleItem(val asset: GaplessAsset, val durationMs: Long) {
             is GaplessAsset.Video -> asset.copy(placement = placement, layer = layer)
             is GaplessAsset.Image -> asset.copy(placement = placement, layer = layer)
             is GaplessAsset.Web -> asset.copy(placement = placement, layer = layer)
+            is GaplessAsset.Input -> asset.copy(placement = placement, layer = layer)
         },
     )
 }
@@ -53,6 +57,16 @@ class SampleManifest(
             ?.filter { allowUhd || it.asset.id in broken || !it.asset.isUhdVideo() }
             ?.map { it.withVolume(volume) }
 
+    /**
+     * The same media with an item named `input`, the TV input [inputId], which plays for 10 seconds
+     * wherever a list of ids names it. Unchanged when [inputId] is null.
+     */
+    fun withInput(inputId: String?): SampleManifest = if (inputId == null) this else SampleManifest(
+        items + ("input" to SampleItem(GaplessAsset.Input(id = "input", inputId = inputId), INPUT_DURATION_MS)),
+        broken,
+        playlists,
+    )
+
     /** The same media with every page script and readiness wait removed, for comparison. */
     fun withoutScripts(): SampleManifest = mapAssets { a ->
         if (a is GaplessAsset.Web) a.copy(javaScript = null, waitForPageReady = false) else a
@@ -66,6 +80,7 @@ class SampleManifest(
             is GaplessAsset.Video -> a.copy(fit = f, backgroundColor = bg)
             is GaplessAsset.Image -> a.copy(fit = f, backgroundColor = bg)
             is GaplessAsset.Web -> a.copy(fit = f, backgroundColor = bg)
+            is GaplessAsset.Input -> a.copy(fit = f, backgroundColor = bg)
         }
     }
 
@@ -89,6 +104,8 @@ class SampleManifest(
                 is GaplessAsset.Video -> a.copy(uri = uri, requestHeaders = headers)
                 is GaplessAsset.Image -> a.copy(uri = uri, requestHeaders = headers)
                 is GaplessAsset.Web -> a.copy(uri = uri, requestHeaders = headers)
+                // An input is on the device, not fetched.
+                is GaplessAsset.Input -> a
             }
         }
     }
@@ -107,6 +124,7 @@ class SampleManifest(
     }
 
     companion object {
+        const val INPUT_DURATION_MS = 10_000L
         const val PATH = "samples/samples.json"
         private const val ASSET_PREFIX = "file:///android_asset/samples/"
 
@@ -151,7 +169,7 @@ class SampleManifest(
                     muted = a.optBoolean("muted"),
                     fit = fit, backgroundColor = background,
                 )
-                null -> throw IllegalArgumentException("Sample \"$id\" has unsupported mimeType \"$mimeType\"")
+                GaplessAsset.Kind.Input, null -> throw IllegalArgumentException("Sample \"$id\" has unsupported mimeType \"$mimeType\"")
             }
         }
 

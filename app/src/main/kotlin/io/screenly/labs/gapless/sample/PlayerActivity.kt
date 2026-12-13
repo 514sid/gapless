@@ -61,6 +61,7 @@ class PlayerActivity : ComponentActivity() {
         const val EXTRA_LAYERS = "layers"
         const val EXTRA_KINDS2 = "kinds2"
         const val EXTRA_LAYOUTS = "layouts"
+        const val EXTRA_INPUT = "input"
         const val EXTRA_SURFACE = "surface"
         const val EXTRA_RTSP_TCP = "rtspTcp"
         const val EXTRA_URL_MS = "urlMs"
@@ -117,6 +118,9 @@ class PlayerActivity : ComponentActivity() {
             fit = intent.getStringExtra(EXTRA_FIT)?.let(SampleManifest::parseFit),
             backgroundColor = intent.getStringExtra(EXTRA_BACKGROUND)?.let(SampleManifest::parseColor),
         ).served(intent.getStringExtra(EXTRA_SERVER), intent.getStringExtra(EXTRA_HEADER))
+            // --es input <id> adds the TV input with that id as "input", to name in --es ids;
+            // --es input hdmi picks the first HDMI port with something plugged in.
+            .withInput(resolveInput(intent.getStringExtra(EXTRA_INPUT)))
         val playlistName = intent.getStringExtra(EXTRA_PLAYLIST) ?: DEFAULT_PLAYLIST
         val volume = intent.getFloatExtra(EXTRA_VOLUME, 1f)
         val showClock = intent.getBooleanExtra(EXTRA_CLOCK, false)
@@ -421,9 +425,20 @@ private fun DeviceClock() {
                 .padding(horizontal = 12.dp, vertical = 4.dp),
         )
     }
+
 }
 
 /** Sites lay themselves out for a desktop browser, as a TV screen needs, not their mobile layout. */
 private val webConfig = GaplessWebConfig(
     userAgent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
 )
+
+/** The TV input [name] names: an input id, or `hdmi` for the first HDMI port in use. */
+private fun android.content.Context.resolveInput(name: String?): String? {
+    if (name != "hdmi") return name
+    val manager = getSystemService(android.media.tv.TvInputManager::class.java) ?: return name
+    return manager.tvInputList.firstOrNull {
+        it.type == android.media.tv.TvInputInfo.TYPE_HDMI && it.parentId == null &&
+            manager.getInputState(it.id) == android.media.tv.TvInputManager.INPUT_STATE_CONNECTED
+    }?.id ?: name
+}
