@@ -352,6 +352,18 @@ white bars while the video after it keeps black ones. Web pages follow both fiel
 and `viewportHeight` (see [Laying a page out at its own size](#laying-a-page-out-at-its-own-size)), and otherwise fill the player.
 A page that sets no background of its own shows on white, as in a browser; `backgroundColor` only colours the bars around it.
 
+A fully transparent `backgroundColor`, such as `android.graphics.Color.TRANSPARENT`, makes the asset see-through, so the
+layers below show wherever it draws nothing. That is how to lay a lower third, a clock or a ticker over a video in a
+lower layer: a page whose `html` and `body` set no background, or `background: transparent`, played with
+`backgroundColor = Color.TRANSPARENT` in a higher layer. An image with transparency works the same way.
+
+A video asset is always opaque, even one encoded with alpha and played with a transparent `backgroundColor`: Android's
+decoders drop the alpha plane of VP9 and HEVC, and Media3 has no support for it
+([androidx/media#1388](https://github.com/androidx/media/issues/1388)). For an animated overlay with transparency, play
+a WebM with VP9 alpha in a `<video autoplay muted loop>` tag inside a see-through page. The WebView decodes the alpha
+itself. That video uses a decoder the library doesn't count, and it can't sit above a SurfaceView video, which is
+always beneath other layers.
+
 **Animated images and SVG.** GIF, animated WebP and SVG load like any other image. Animated WebP needs
 Android 9 or newer; older versions show its first frame. An animation always starts from its first frame when
 it comes on screen, even if its preload decoded it long before. By default it loops until the next `play()`.

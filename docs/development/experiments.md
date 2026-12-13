@@ -133,3 +133,9 @@ Dropped: the two-player engine already cuts better for mixed formats, and `reuse
 ### Green frames at hard cuts (#131)
 
 Some decoders show a green frame when they draw before their first full picture. Recording forced hard cuts on TextureView, every frame checked, found none on the TCL TVs or the Xiaomi stick. The frame scanner stays in `samples/check/record.sh` for future recordings.
+
+### Video with alpha as a video asset (December 2026, Media3 1.11.1)
+
+A VP9 WebM with alpha and an HEVC file with alpha (Apple's format, from VideoToolbox) were played as video assets with a transparent `backgroundColor`, in a layer over a page, on the Xiaomi stick. Both covered the page with the whole frame on TextureView and on SurfaceView: the decoders drop the alpha plane. The HEVC file also failed to open as a second decoder on TextureView, so the engine switched that layer to hard cuts. The same VP9 file in a `<video>` tag inside a see-through page showed over the page as intended.
+
+Native alpha would need the colour and the alpha in one opaque frame (stacked one above the other), composited in GL into a TextureView that isn't opaque. That is engine work for a niche the WebView already covers, so it wasn't started. Media3 tracks alpha support in androidx/media#1388.

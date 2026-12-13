@@ -706,6 +706,10 @@ def main():
     shutil.copy(os.path.join(ROOT, "samples", "web_timer.html"), args.out)
     assets.append(dict(id="web_timer", file="web_timer.html", mimeType="text/html",
                        durationMs=WEB_SECONDS * 1000))
+    # A lower third and a clock with nothing behind them, for laying over video in a lower layer.
+    shutil.copy(os.path.join(ROOT, "samples", "web_lower_third.html"), args.out)
+    assets.append(dict(id="web_lower_third", file="web_lower_third.html", mimeType="text/html",
+                       background="#00000000", durationMs=WEB_SECONDS * 1000))
     site_extras = {
         "web_bbc_news": dict(javaScript=HIDE_CONSENT_JS),
         "web_guardian": dict(javaScript=HIDE_CONSENT_JS),

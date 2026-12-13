@@ -647,8 +647,8 @@ internal class WebStateMachine(
     private fun createWebView(slot: Int) = PlayerWebView(context).apply {
         logDebug("createWebView(): Instantiating slot $slot")
         // What shows behind a page that sets no background, or one only in CSS an older WebView
-        // drops: white, as in a browser. The asset's backgroundColor is for the bars around the
-        // page. The blank page an empty slot shows sets its own black.
+        // drops: white, as in a browser, until WebPlayer sets it for the slot's asset (see
+        // pageBackground). The blank page an empty slot shows sets its own black.
         setBackgroundColor(android.graphics.Color.WHITE)
 
         // Keys from a remote, a keyboard or CEC would otherwise go into a page: the D-pad moves

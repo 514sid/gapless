@@ -186,6 +186,8 @@ class PlayerActivity : ComponentActivity() {
                     asset("vp9_1080p30", GaplessPlacement(width = 0.7f)),
                     asset("image_1920x1080_alpha_png", GaplessPlacement(x = 0.7f, width = 0.3f), layer = 1),
                 ),
+                // A see-through page over the whole of a clip: a lower third and a clock.
+                listOf(asset("h264_1080p30", GaplessPlacement.Full), asset("web_lower_third", GaplessPlacement.Full, layer = 1)),
             )
             LayoutRunner(lifecycleScope, controller, layouts, holdMs = intent.getIntExtra(EXTRA_HOLD_MS, 3_000).toLong()).start()
         }

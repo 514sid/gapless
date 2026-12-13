@@ -66,6 +66,8 @@ Transcode at upload, in your content pipeline, rather than hoping users export a
 - The page gets the WebView's own user agent, so some sites serve their mobile layout. Set `userAgent` if you need the desktop one.
 - A page that loads data before it's presentable can say when it's ready; see [Showing a page only when it is ready](../../README.md#showing-a-page-only-when-it-is-ready).
 - A page that plays its own video uses a decoder too, which counts against the device even though the library doesn't manage it.
+- An overlay page (lower third, clock, ticker) sets no background on `html` and `body` and is played with a fully transparent `backgroundColor`, so the layers below show through. See `backgroundColor` under [`GaplessAsset`](../../README.md#gaplessasset) in the README.
+- Video with transparency has to play inside such a page, as a WebM with VP9 alpha in a `<video>` tag. A video asset is always opaque, whatever it was encoded with.
 
 ## TV inputs
 

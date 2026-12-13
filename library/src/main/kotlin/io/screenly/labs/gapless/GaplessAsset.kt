@@ -9,7 +9,9 @@ package io.screenly.labs.gapless
  * - [id]: a unique identifier.
  * - [uri]: a local file path, `content://` URI, or remote URL.
  * - [fit]: how content whose shape differs from the player's is fitted to it.
- * - [backgroundColor]: the colour of the bars around content that doesn't fill the player.
+ * - [backgroundColor]: the colour of the bars around content that doesn't fill the player. Fully
+ *   transparent makes the asset see-through, so layers below show where it draws nothing; a web
+ *   page then has no white behind it either.
  * - [requestHeaders]: HTTP headers sent with the asset's requests.
  */
 public sealed interface GaplessAsset {

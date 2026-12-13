@@ -233,6 +233,6 @@ adb shell am start -S -n io.screenly.labs.gapless.sample/.MainActivity --ez layo
 ```
 
 The first puts a video playlist in the left half and the clock page in the right. The second loops through
-four layouts: two halves, a full-screen video with a page strip over its bottom, one clip alone, and a wide
-area beside a narrow one. `samples/README.md` lists the other options, including `--ei decoders` for the
+five layouts: two halves, a full-screen video with a page strip over its bottom, one clip alone, a wide
+area beside a narrow one, and a full-screen video with a see-through page over all of it. `samples/README.md` lists the other options, including `--ei decoders` for the
 shared decoder count and `--es kinds2` to limit what the second layer plays.

@@ -77,7 +77,18 @@ private fun WebSlot(view: WebView?, layout: WebLayout, isActive: Boolean) {
                 }
             },
             modifier = Modifier.fittedByScaling(layout.viewport, layout.framing.fit),
+            // Set on every slot change: one WebView plays many pages, see-through or not.
+            update = { it.setBackgroundColor(pageBackground(layout.framing.backgroundColor)) },
             )
         }
     }
 }
+
+/**
+ * What shows behind a page that sets no background of its own. White, as in a browser, unless the
+ * asset's background is fully transparent: then the page is see-through too, and the layers below
+ * show wherever it draws nothing.
+ */
+internal fun pageBackground(assetBackground: Int): Int =
+    if (android.graphics.Color.alpha(assetBackground) == 0) android.graphics.Color.TRANSPARENT
+    else android.graphics.Color.WHITE

@@ -314,6 +314,13 @@
       "uri": "file:///android_asset/samples/web_timer.html"
     },
     {
+      "id": "web_lower_third",
+      "mimeType": "text/html",
+      "background": "#00000000",
+      "durationMs": 6000,
+      "uri": "file:///android_asset/samples/web_lower_third.html"
+    },
+    {
       "id": "web_wikipedia",
       "uri": "https://en.wikipedia.org/wiki/Television",
       "mimeType": "text/html",

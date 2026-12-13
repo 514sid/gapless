@@ -34,7 +34,7 @@ adb shell am start -S -n io.screenly.labs.gapless.sample/.MainActivity --es play
 - `--ei rotation 90` rotates the player clockwise (`90`, `180` or `270`), for a screen mounted on its side. With two layers they still sit side by side as the viewer sees them.
 - `--ez fallback true` turns on `GaplessVideoConfig.enableDecoderFallback` (off by default), so a decoder that can't open falls back to a software one instead of failing.
 - `--es input <id>` adds the TV input with that id as an item named `input`, which plays for 10 seconds wherever `--es ids` names it. `--es input hdmi` picks the first HDMI port with something plugged in. For example `--es input hdmi --es ids h264_1080p30,input,image_1920x1080_jpg`.
-- `--ez layouts true` switches between four whole-screen layouts every 3 seconds (`--ei holdMs 5000` to change that; the clips are 6 seconds long, and one that has ended holds its last frame) with `play(list)`: two halves, the same clip carried on full screen with a page in a strip over it, one clip alone, and a wide and a narrow area.
+- `--ez layouts true` switches between five whole-screen layouts every 3 seconds (`--ei holdMs 5000` to change that; the clips are 6 seconds long, and one that has ended holds its last frame) with `play(list)`: two halves, the same clip carried on full screen with a page in a strip over it, one clip alone, a wide and a narrow area, and a clip with `web_lower_third` over all of it.
 - `--ez surface true` draws video on SurfaceViews (`GaplessVideoConfig.surfaceView`). It has no effect with `--ei rotation`. While a video plays, the top right corner says which view it is drawn on, `SurfaceView` or `TextureView`.
 - `--ei configChangeMs N` changes the video config every N ms while playing, in turn a setting that applies to the running players (`stallTimeoutMs`) and one that needs new ones (`minBufferMs`), each logged as `Config change`.
 - `--ez trigger true` cuts to the next asset at set points through each one (1.5, 3.2, 4.7, 2.3, 5.7 and 3.9 s in turn), as a button or sensor would, instead of at the end of its slot.
@@ -107,6 +107,8 @@ The animations, `image_animated_gif` and `image_animated_webp`, are 640x360 and 
 ### Web
 
 `web_timer` is a local page with a running timer, a frame strip and a sweeping bar, driven by `requestAnimationFrame`.
+
+`web_lower_third` is a lower third and a clock with nothing behind them, played with a transparent `background`, to lay over video in a lower layer. On its own it shows black, the player's background.
 
 More local pages test page scripts and readiness (the `web_scripts` playlist) and page sizes (the `viewport` playlist):
 
