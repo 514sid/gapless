@@ -1375,6 +1375,86 @@ class GaplessControllerTest {
         assertEquals("t2", layer1.filterIsInstance<PlayerCommand.Play>().last().item.assetId)
     }
 
+    /** A layout of [a] in layer 0 with a ticker in layer 1, on a test-time clock, staged and ready. */
+    private fun TestScope.timedLayoutHarness(): Pair<Harness, MutableList<PlayerCommand>> {
+        val h = Harness(this, clock = GaplessClock { testScheduler.currentTime })
+        runCurrent()
+        h.controller.start(video("a"))
+        settle()
+        h.controller.start(ticker("t"))
+        val layer1 = commandsOf(h, 1)
+        settle()
+        return h to layer1
+    }
+
+    @Test
+    fun `a timed layout cuts nothing before its start time, then every layer`() = runTest {
+        val (h, layer1) = timedLayoutHarness()
+        val due = testScheduler.currentTime + 30_000L
+
+        h.controller.play(listOf(video("b"), ticker("t2")), startAtMs = due)
+        runCurrent()
+        h.ready += h.lastPrepared().playbackId
+        advanceTimeBy(29_990L)
+        runCurrent()
+        assertEquals("a", h.current?.id, "past readyTimeoutMs but before its start")
+        assertEquals("t", h.controller.currentState(1).value?.asset?.id)
+
+        advanceTimeBy(20L)
+        runCurrent()
+        assertEquals("b", h.current?.id)
+        assertEquals("t2", h.controller.currentState(1).value?.asset?.id)
+        assertEquals("t2", layer1.filterIsInstance<PlayerCommand.Play>().last().item.assetId)
+    }
+
+    @Test
+    fun `a video cut by a timed layout is kept on that timeline`() = runTest {
+        val (h, _) = timedLayoutHarness()
+        val due = testScheduler.currentTime + 2_000L
+
+        h.controller.play(listOf(video("b"), ticker("t2")), startAtMs = due)
+        runCurrent()
+        h.ready += h.lastPrepared().playbackId
+        advanceTimeBy(2_100L)
+        runCurrent()
+
+        assertEquals(due, (h.plays.last() as PlaybackItem.Video).timeline?.startAtMs)
+    }
+
+    @Test
+    fun `a timed layout leaves a layer alone that was played on in the meantime`() = runTest {
+        val (h, _) = timedLayoutHarness()
+        val due = testScheduler.currentTime + 5_000L
+
+        h.controller.play(listOf(video("b"), ticker("t2")), startAtMs = due)
+        runCurrent()
+        h.ready += h.lastPrepared().playbackId
+        advanceTimeBy(1_000L)
+        h.controller.play(ticker("t3"))
+        advanceTimeBy(5_000L)
+        runCurrent()
+
+        assertEquals("b", h.current?.id)
+        assertEquals("t3", h.controller.currentState(1).value?.asset?.id)
+    }
+
+    @Test
+    fun `a timed layout clears the layers it leaves out at its start time`() = runTest {
+        val (h, _) = timedLayoutHarness()
+        val due = testScheduler.currentTime + 3_000L
+
+        h.controller.play(listOf(video("b")), startAtMs = due)
+        runCurrent()
+        h.ready += h.lastPrepared().playbackId
+        advanceTimeBy(2_900L)
+        runCurrent()
+        assertEquals("t", h.controller.currentState(1).value?.asset?.id)
+
+        advanceTimeBy(200L)
+        runCurrent()
+        assertNull(h.controller.currentState(1).value)
+    }
+
     @Test
     fun `a layout cuts after the timeout with what it has`() = runTest {
         val h = started(video("a"))

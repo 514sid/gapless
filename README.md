@@ -866,6 +866,23 @@ is cut at its start time, and then kept on that timeline while it plays:
 Images and web pages only need the cut on time. Clips played without a start time, and every
 clip on a controller without a clock, play exactly as before.
 
+#### Layout changes at a time
+
+`play(assets, startAtMs)` changes the whole screen at a time on the shared clock, so screens that
+switch layouts do it together rather than each as soon as its own assets have loaded:
+
+```kotlin
+manager.prepareNext(nextLayout)                       // a few seconds ahead
+manager.play(nextLayout, startAtMs = slotStart)       // a few hundred ms ahead
+```
+
+Nothing is cut before the start time. At it, each layer is cut as a single timed `play` would be:
+an image or page a little early so it appears on time, a video at the start time and kept on that
+timeline. Layers left out of the list are cleared at the start time, and an asset already on
+screen, unchanged, keeps playing. An asset that isn't ready by then is waited for, up to
+`readyTimeoutMs` from the call. A `play`, `start` or `stop` of a layer's own in the meantime
+replaces that layer's part of the change.
+
 #### A video's own timeline
 
 A start time given to `play` belongs to that cut. A video can instead carry its own, which keeps

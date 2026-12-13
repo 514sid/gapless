@@ -39,6 +39,8 @@ import java.util.Locale
  * @param lateMs Cuts this much after each slot starts, to test how a late device catches up.
  * @param wall Plays only the playlist's first video, looping on a timeline that starts with the
  *   session, as a video wall would: a device that joins late starts mid-loop.
+ * @param partners A second list, one asset per slot in another layer, changed with this one's in
+ *   a single timed layout change (`play(list, startAtMs)`) instead of by a runner of its own.
  * @param layer The layer the schedule plays in. Only that layer's events move it, so two runners
  *   can share one [controller], each with its own layer.
  */
@@ -50,6 +52,7 @@ class SyncedRunner(
     private val lateMs: Long = 0,
     private val layer: Int = 0,
     private val wall: Boolean = false,
+    private val partners: ((List<String>) -> List<SampleItem>?)? = null,
     val controller: GaplessController =
         GaplessController(scope = scope, preloadMs = 3_000, clock = GaplessClock { sync.now() }),
     private val resolve: (List<String>) -> List<SampleItem>?,
@@ -62,10 +65,13 @@ class SyncedRunner(
     /** One line about the sync, for the on-screen overlay. */
     val status: StateFlow<String> = _status.asStateFlow()
 
-    private class Slot(val n: Long, val asset: GaplessAsset, val startMs: Long)
+    private class Slot(val n: Long, val asset: GaplessAsset, val startMs: Long, val partner: GaplessAsset? = null)
 
     // The slot handed to play() that hasn't started or failed yet.
     @Volatile private var pending: Slot? = null
+
+    // The partner of the last layout cut to, until it has started.
+    @Volatile private var pendingPartner: Slot? = null
     private val outcomes = Channel<Unit>(Channel.CONFLATED)
 
     fun start() {
@@ -81,7 +87,8 @@ class SyncedRunner(
                     _status.value = "can't play the leader's playlist"
                     return@collectLatest
                 }
-                if (wall) playWall(session, items) else play(session, items)
+                val partnerItems = partners?.invoke(session.ids)
+                if (wall) playWall(session, items) else play(session, items, partnerItems)
             }
         }
     }
@@ -98,15 +105,16 @@ class SyncedRunner(
         controller.play(video)
     }
 
-    private suspend fun play(session: SyncSession, items: List<SampleItem>) {
+    private suspend fun play(session: SyncSession, items: List<SampleItem>, partnerItems: List<SampleItem>? = null) {
         val assets = items.map { it.asset }
+        val partnerAssets = partnerItems?.map { it.asset }
         val durations = items.map { it.durationMs }
         val loopMs = durations.sum()
         val offsets = durations.runningFold(0L) { acc, d -> acc + d } // start of each slot in a loop
 
         fun slot(n: Long): Slot {
             val i = (n % assets.size).toInt()
-            return Slot(n, assets[i], session.startMs + (n / assets.size) * loopMs + offsets[i])
+            return Slot(n, assets[i], session.startMs + (n / assets.size) * loopMs + offsets[i], partnerAssets?.getOrNull(i))
         }
 
         // The first slot far enough ahead to load in time.
@@ -119,14 +127,26 @@ class SyncedRunner(
         Log.i(TAG, "${if (sync.isLeader) "Leader" else "Follower"} joins at slot $n " +
             "(${slot(n).asset.id}), loop ${loopMs}ms of ${assets.size} assets")
 
+        fun stage(slot: Slot) =
+            if (slot.partner != null) controller.prepareNext(listOf(slot.asset, slot.partner)) else controller.prepareNext(slot.asset)
+
         var next = slot(n)
-        controller.prepareNext(next.asset)
+        stage(next)
         while (true) {
             // Anchored, play is called a little ahead: the controller holds the cut, committing it
             // early by what its cuts take to reach the screen.
             waitUntil(next.startMs + lateMs - if (anchor && lateMs == 0L) PLAY_AHEAD_MS else 0L)
             pending = next
-            if (anchor) controller.play(next.asset, startAtMs = next.startMs) else controller.play(next.asset)
+            val partner = next.partner
+            if (partner != null) {
+                pendingPartner = next
+                val layout = listOf(next.asset, partner)
+                if (anchor) controller.play(layout, startAtMs = next.startMs) else controller.play(layout)
+            } else if (anchor) {
+                controller.play(next.asset, startAtMs = next.startMs)
+            } else {
+                controller.play(next.asset)
+            }
             // Stage the following asset once this one is on screen or failed, but early enough
             // to load before its own slot.
             val following = slot(next.n + 1)
@@ -134,7 +154,7 @@ class SyncedRunner(
                 outcomes.receive()
             }
             next = following
-            controller.prepareNext(next.asset)
+            stage(next)
         }
     }
 
@@ -149,6 +169,17 @@ class SyncedRunner(
 
     private fun onEvent(event: GaplessEvent) {
         val slot = pending
+        // The partner layer of a layout logs its own lateness, as a second runner would.
+        val partnerSlot = pendingPartner
+        if (event is GaplessEvent.Started && partnerSlot?.partner != null && event.asset.layer == partnerSlot.partner.layer &&
+            event.asset.id == partnerSlot.partner.id
+        ) {
+            pendingPartner = null
+            val late = sync.fromWallClock(event.timestamp) - partnerSlot.startMs
+            Log.i(TAG, "layer=${event.asset.layer} slot=${partnerSlot.n} asset=${event.asset.id} late=${late}ms " +
+                "offset=${"%.1f".format(Locale.ROOT, sync.offsetMs)}ms rtt=${"%.1f".format(Locale.ROOT, sync.rttMs)}ms")
+            return
+        }
         when (event) {
             is GaplessEvent.Started -> if (slot != null && event.asset.layer == layer && event.asset.id == slot.asset.id) {
                 pending = null

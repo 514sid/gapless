@@ -202,3 +202,14 @@ The first build only prepared a late joiner at its timeline position. That was 4
 
 The remaining few hundred milliseconds is how long the seek took on that TV; the timeline's speed change closes it. The TV that never restarted stayed within 5 ms through every wrap of the 6 s loop.
 
+## Changing layout at a time on synced screens
+
+Kept. `play(list, startAtMs)` holds a layout change until its start time and cuts each layer as a single timed `play` would. Measured on two TCL TVs on TextureView, two layers of the mixed playlist with `maxVideoDecoders = 2`, 150 s each, against the earlier way of running a timed schedule per layer:
+
+| | Layer 0, TVs apart (median / 95th) | Layer 1, TVs apart (median / 95th) |
+| --- | --- | --- |
+| A timed `play` per layer | 14 / 307 ms | 26 / 372 ms |
+| One timed `play(list)` | 15 / 176 ms | 35 / 369 ms |
+
+The two TVs stay as close with one call as with a schedule per layer. On each TV, images and pages landed within a few milliseconds of the start, but video landed 190 to 290 ms late in both modes: with video in both layers and two decoders, the next clip can't be staged on a decoder of its own, so it loads at the cut. That is the decoder limit, not the timing, and a device with more decoders or `reuseDecoder` with clips encoded alike avoids it.
+

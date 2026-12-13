@@ -85,6 +85,7 @@ class PlayerActivity : ComponentActivity() {
         const val EXTRA_LATE_MS = "lateMs"
         const val EXTRA_WALL = "wall"
         const val EXTRA_RESUME = "resume"
+        const val EXTRA_LAYOUT_SYNC = "layoutSync"
         const val EXTRA_SCRIPTS = "scripts"
         const val EXTRA_FIT = "fit"
         const val EXTRA_BACKGROUND = "background"
@@ -320,13 +321,19 @@ class PlayerActivity : ComponentActivity() {
         val volume2 = intent.getFloatExtra(EXTRA_VOLUME2, 0f)
         // The leader's list as is: filtering it here could leave this device on a different schedule.
         val wall = intent.getBooleanExtra(EXTRA_WALL, false)
-        val runner = SyncedRunner(lifecycleScope, sync, anchor, lateMs, wall = wall) { ids ->
+        // With two layers: both change in one timed layout cut, or each on a schedule of its own.
+        val layoutSync = layers == 2 && intent.getBooleanExtra(EXTRA_LAYOUT_SYNC, false)
+        val partners: ((List<String>) -> List<SampleItem>?)? = if (!layoutSync) null else { ids ->
+            manifest.items(ids.drop(1) + ids.take(1), volume2, allowUhd = true)
+                ?.map { it.placed(GaplessPlacement(x = 0.5f, width = 0.5f), layer = 1) }
+        }
+        val runner = SyncedRunner(lifecycleScope, sync, anchor, lateMs, wall = wall, partners = partners) { ids ->
             val items = manifest.items(ids, volume, allowUhd = true)
             if (layers == 1) items else items?.map { it.placed(GaplessPlacement(width = 0.5f), layer = 0) }
         }
         val runners = buildList {
             add(runner)
-            if (layers == 2) add(
+            if (layers == 2 && !layoutSync) add(
                 SyncedRunner(lifecycleScope, sync, anchor, lateMs, layer = 1, controller = runner.controller) { ids ->
                     manifest.items(ids.drop(1) + ids.take(1), volume2, allowUhd = true)
                         ?.map { it.placed(GaplessPlacement(x = 0.5f, width = 0.5f), layer = 1) }

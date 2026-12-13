@@ -170,7 +170,7 @@ public class GaplessController(
         /** Part of a grouped [play]: get [asset] ready to cut to, and say how through [reply]. */
         data class GroupStage(val asset: GaplessAsset, val reply: CompletableDeferred<Staged>) : Intent
         /** The cut of a grouped [play], for the asset [GroupStage] got ready. */
-        data class GroupPlay(val asset: GaplessAsset, val cutId: UUID) : Intent
+        data class GroupPlay(val asset: GaplessAsset, val cutId: UUID, val startAtMs: Long? = null) : Intent
         /** An item staged by prepareNext can be shown. */
         data class StagedReady(val asset: GaplessAsset, val item: PlaybackItem) : Intent
         data class PreloadMissed(val assetId: String, val elapsedMs: Long) : Intent
@@ -359,6 +359,34 @@ public class GaplessController(
         return cutId
     }
 
+    /**
+     * Changes the whole screen to [assets] like [play] of a list, at [startAtMs], so that screens
+     * sharing a clock change layout together. Experimental: see [ExperimentalGaplessApi].
+     *
+     * The new assets are loaded behind what is on screen, and nothing is cut before [startAtMs], so
+     * this can be called early; stage the list with [prepareNext] before then. At the start time
+     * each layer is cut as a single timed [play] would be: an image, page or other asset that isn't
+     * a video a little early, by as long as its layer's recent staged cuts took to reach the
+     * screen, and a video at [startAtMs], kept on that timeline as it plays unless it has a
+     * [GaplessAsset.Video.timeline] of its own. Layers left out of [assets] are cleared at
+     * [startAtMs]. An asset already on screen, unchanged, keeps playing as it was.
+     *
+     * An asset not ready by [startAtMs] is waited for up to [readyTimeoutMs] from the call, or
+     * until the start time if that is later, and the layers cut once all are ready, or with those
+     * that are. A [play], [start] or [stop] called meanwhile on a layer replaces what it was to
+     * show, and another list replaces the whole change.
+     *
+     * @return The id of this cut, carried by the events of every layer it cuts.
+     * @throws IllegalArgumentException if an asset fails validation or two share a layer.
+     */
+    @ExperimentalGaplessApi
+    public fun play(assets: List<GaplessAsset>, startAtMs: Long): UUID {
+        validateGroup(assets)
+        val cutId = UUID.randomUUID()
+        playGroup(assets, cutId, startAtMs)
+        return cutId
+    }
+
     private fun validateGroup(assets: List<GaplessAsset>) {
         assets.forEach(::validateAsset)
         require(assets.map { it.layer }.toSet().size == assets.size) {
@@ -480,6 +508,8 @@ public class GaplessController(
                 resumeNext = null
                 resumePositionMs = null
                 resumeTimeline = null
+                // A layout this layer was staged for gives way to a call of the layer's own.
+                groupStaged = null
             }
             else -> Unit
         }
@@ -515,7 +545,7 @@ public class GaplessController(
             is Intent.Detached -> handleDetached(intent.videoAt)
             is Intent.Attached -> handleAttached()
             is Intent.GroupStage -> intent.reply.complete(handleGroupStage(intent.asset))
-            is Intent.GroupPlay -> handleGroupPlay(intent.asset, intent.cutId)
+            is Intent.GroupPlay -> handleGroupPlay(intent.asset, intent.cutId, intent.startAtMs)
             is Intent.StagedReady -> if (preparedItem === intent.item) {
                 eventSink.tryEmit(GaplessEvent.Ready(intent.asset, System.currentTimeMillis() - intent.item.preparedAt))
             }
@@ -700,14 +730,19 @@ public class GaplessController(
         return Staged(preparedItem).also { groupStaged = it }
     }
 
-    private fun handleGroupPlay(asset: GaplessAsset, cutId: UUID) {
+    private fun handleGroupPlay(asset: GaplessAsset, cutId: UUID, startAtMs: Long?) {
+        // A timed layout waits; a call of this layer's own since its staging replaced it.
+        if (startAtMs != null && groupStaged == null) return
+        groupStaged = null
         val prepared = stagedItemFor(asset)
         if (prepared == null) {
             // Something else was staged over it meanwhile; cut to it the ordinary way.
-            handlePlay(asset, null, cutId)
+            handlePlay(asset, startAtMs, cutId)
             return
         }
         prepared.cutId = cutId
+        prepared.anchor(startAtMs)
+        prepared.timedCutAt = if (startAtMs != null) System.currentTimeMillis() else 0L
         generation++
         transitionJob?.cancel()
         commitPlay(asset, prepared)
@@ -721,7 +756,7 @@ public class GaplessController(
      * Stages [assets], waits until every one can be shown or [readyTimeoutMs] has passed, then
      * cuts every layer in one pass. Layers with no asset in [assets] are stopped in that pass.
      */
-    private fun playGroup(assets: List<GaplessAsset>, cutId: UUID) {
+    private fun playGroup(assets: List<GaplessAsset>, cutId: UUID, startAtMs: Long? = null) {
         groupJob?.cancel()
         groupJob = scope.launch {
             val staged = assets.map { asset ->
@@ -731,23 +766,34 @@ public class GaplessController(
                 if (layer.intents.trySend(Intent.GroupStage(asset, reply)).isFailure) return@launch
                 Triple(asset, layer, reply.await())
             }
-            withTimeoutOrNull(readyTimeoutMs) {
+            // With a start time ahead, wait for readiness until then at least.
+            val readyWaitMs = maxOf(readyTimeoutMs, startAtMs?.let { it - clock.nowMs() } ?: 0L)
+            withTimeoutOrNull(readyWaitMs) {
                 while (staged.any { (_, layer, s) -> s.item != null && !s.failed.isCompleted && !layer.isReady(s.item) }) {
                     delay(READY_POLL_MS)
                 }
             }
             if (!isActive) return@launch
-            // Nothing suspends from here on, so the cuts are queued back to back.
             val used = staged.map { it.second }.toSet()
-            for ((asset, layer, s) in staged) {
+            val cuts = staged.mapNotNull { (asset, layer, s) ->
                 when {
-                    s.item == null -> Unit // already showing exactly this
+                    s.item == null -> null // already showing exactly this
                     // Its failure was already reported. The layer shows nothing in the new layout.
-                    s.failed.isCompleted -> layer.intents.trySend(Intent.Stop)
-                    else -> layer.intents.trySend(Intent.GroupPlay(asset, cutId))
+                    s.failed.isCompleted -> Triple(layer, Intent.Stop, 0L)
+                    else -> Triple(layer, Intent.GroupPlay(asset, cutId, startAtMs), layer.cutLead.leadMs(asset))
                 }
+            } + (layerControllers.values + this@GaplessController).filter { it !in used }.map { Triple(it, Intent.Stop, 0L) }
+            if (startAtMs == null) {
+                // Nothing suspends here, so the cuts are queued back to back.
+                cuts.forEach { (layer, intent, _) -> layer.intents.trySend(intent) }
+                return@launch
             }
-            (layerControllers.values + this@GaplessController).filter { it !in used }.forEach { it.intents.trySend(Intent.Stop) }
+            // Each layer at its own moment: a still early by its layer's lead, the rest on time.
+            for ((layer, intent, leadMs) in cuts.sortedByDescending { it.third }) {
+                val wait = startAtMs - leadMs - clock.nowMs()
+                if (wait > 0) delay(wait)
+                layer.intents.trySend(intent)
+            }
         }
     }
 
