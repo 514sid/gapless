@@ -5,6 +5,7 @@ import io.screenly.labs.gapless.internal.Framing
 import io.screenly.labs.gapless.internal.PlaybackItem
 import io.screenly.labs.gapless.internal.sameAs
 import io.screenly.labs.gapless.internal.PlayerCommand
+import io.screenly.labs.gapless.internal.CutLead
 import io.screenly.labs.gapless.internal.VideoTimeline
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -227,6 +228,10 @@ public class GaplessController(
     // A video played with a start time still ahead waits here to be sent again once it's due.
     private var heldPlay: Job? = null
 
+    // How long this layer's staged cuts to an image, page or other non-video asset take to reach
+    // the screen: a timed play of one is committed that much before its start time.
+    private val cutLead = CutLead()
+
     init {
         _layers.value = mapOf(0 to this)
         scope.launch {
@@ -283,21 +288,25 @@ public class GaplessController(
     }
 
     /**
-     * Cuts to [asset] like [play], and keeps a video on a timeline for as long as it plays.
-     * Experimental: see [ExperimentalGaplessApi].
+     * Cuts to [asset] like [play] at [startAtMs], and keeps a video on a timeline for as long as it
+     * plays. Experimental: see [ExperimentalGaplessApi].
      *
-     * A video whose [startAtMs] is still ahead waits until then to be cut to, so this can be
-     * called early; stage it ahead with [prepareNext] so the cut is seamless. A [start], [play]
-     * or [stop] called meanwhile replaces it, and it is never cut to.
+     * An asset whose [startAtMs] is still ahead, of any kind, waits until then to be cut to, so this
+     * can be called early; stage it ahead with [prepareNext] so the cut is seamless. An image, page
+     * or other asset that isn't a video is cut a little early, by as long as this layer's recent
+     * staged cuts to such assets took to reach the screen, so it appears on time. A video is cut at
+     * [startAtMs] and caught up by its timeline. A [start], [play] or [stop] called meanwhile
+     * replaces it, and it is never cut to.
      *
-     * @param startAtMs For video: when the clip's position should be zero, on the controller's
-     * clock (the [GaplessClock] given to the constructor, otherwise the wall clock). A clip that
+     * @param startAtMs When the asset should be cut to, and for a video when its position should
+     * be zero, on the controller's clock (the [GaplessClock] given to the constructor,
+     * otherwise the wall clock). A clip that
      * started late plays up to 5% faster until it has caught up, over about two seconds; one that
      * drifts from the clock is sped up or slowed down by a fraction of a percent; one that is off
      * by more than half a second seeks. A speed-up never asks the decoder for more than 60 frames
      * a second, so a 60 fps clip is only ever slowed down, and a clip that stalls while sped up
-     * isn't sped up again. This is how devices sharing a clock stay in step. Ignored for images and
-     * web pages, which have no timeline of their own: call [play] at the moment they should appear.
+     * isn't sped up again. This is how devices sharing a clock stay in step. Images, pages and
+     * other assets with no timeline of their own are only cut on time.
      * @throws IllegalArgumentException if [asset] fails validation (blank id or uri, malformed
      * requestHeaders, a video mimeType that isn't a video type, volume outside 0..1, non-positive
      * durationMs, refreshIntervalMs or animationLoops, empty javaScriptOrigins).
@@ -461,7 +470,7 @@ public class GaplessController(
                 else -> stagePrepare(intent.asset, announceReady = true)
             }
             is Intent.Play -> {
-                val wait = intent.startAtMs?.takeIf { intent.asset is GaplessAsset.Video }?.let { it - clock.nowMs() } ?: 0L
+                val wait = intent.startAtMs?.let { it - cutLead.leadMs(intent.asset) - clock.nowMs() } ?: 0L
                 if (wait > 0) {
                     heldPlay = scope.launch {
                         delay(wait)
@@ -606,6 +615,7 @@ public class GaplessController(
         if (prepared != null) {
             prepared.anchor(startAtMs)
             prepared.cutId = cutId
+            prepared.timedCutAt = if (startAtMs != null) System.currentTimeMillis() else 0L
             // Already staged: swap synchronously so the Play command is enqueued before anything
             // the resulting Started event causes the host to issue (e.g. prepareNext of the next asset).
             commitPlay(asset, prepared)
@@ -849,6 +859,7 @@ public class GaplessController(
         showTimeoutJob = null
 
         endShown(except = item)
+        if (item.timedCutAt != 0L && startedAt != null) cutLead.learn(item, startedAt - item.timedCutAt)
         item.startedAt = startedAt ?: System.currentTimeMillis()
         shownAsset = asset
         shownItem = item

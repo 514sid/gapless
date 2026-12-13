@@ -124,7 +124,7 @@ lifecycleScope.launch {
 | `start(asset)` | Begin playback with the given asset. |
 | `prepareNext(asset)` | Start buffering the next asset. Call this early — as soon as `Started` fires — so it is ready when `play` is called. |
 | `play(asset)` | Transition to the asset. If already preloading, transitions immediately. If not, prepares it first and plays as soon as the renderer is ready. |
-| `play(asset, startAtMs)` | Experimental. Like `play`, and keeps a video on a timeline while it plays; see [Synced playback](#synced-playback-experimental). |
+| `play(asset, startAtMs)` | Experimental. Like `play`, held until `startAtMs`, and keeps a video on a timeline while it plays; see [Synced playback](#synced-playback-experimental). |
 | `stop()` | Halt playback in every layer: the player goes black and silent, and the current and staged assets are forgotten. `start` resumes. |
 | `stop(layer)` | Halt playback in one layer and leave the others playing. |
 | `close()` | Stop and shut the controller down for good. |
@@ -818,10 +818,12 @@ val manager = GaplessController(lifecycleScope, clock = GaplessClock { sharedClo
 manager.play(next, startAtMs = slotStart)
 ```
 
-A video whose start time is still ahead waits for it, so `play` can be called early; stage the
-asset with `prepareNext` before then so the cut is seamless. A `start`, `play` or `stop` called
-meanwhile replaces it. An image or a page is cut to when `play` is called. A video played with a
-start time is then kept on that timeline while it plays:
+An asset of any kind whose start time is still ahead waits for it, so call `play` a few hundred
+milliseconds early, and stage the asset with `prepareNext` before then so the cut is seamless. A
+`start`, `play` or `stop` called meanwhile replaces it. An image, a page or another asset that
+isn't a video is cut slightly before its start time, by as long as the layer's recent staged cuts
+to such assets took to reach the screen, so it appears on time rather than a frame late. A video
+is cut at its start time, and then kept on that timeline while it plays:
 
 - A clip that started late plays up to 5% faster until it has caught up, over about two seconds.
 - A clip that drifts from the shared clock is sped up or slowed down by a fraction of a percent.
@@ -832,6 +834,10 @@ start time is then kept on that timeline while it plays:
 
 Images and web pages only need the cut on time. Clips played without a start time, and every
 clip on a controller without a clock, play exactly as before.
+
+Screens in step should use the same video path and the same hardware. On two TCL TVs of one
+model, video was 4 ms apart at the median on TextureView, and looser on SurfaceView; with one on
+each path the SurfaceView screen's reported timing ran 25 to 45 ms behind.
 
 The library doesn't synchronize clocks or carry the schedule between devices. The sample app
 has a complete example over UDP on the LAN, with a script that measures how far apart two

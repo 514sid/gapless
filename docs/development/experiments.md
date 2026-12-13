@@ -130,6 +130,36 @@ How late the outgoing clip's last frame stayed up, per cut, on TextureView with 
 
 Dropped: the two-player engine already cuts better for mixed formats, and `reuseDecoder` with content encoded alike cuts better than both. Worth measuring again once Media3 takes the API out of experimental.
 
+### Committing a timed video cut early, and a display delay per video path (#145, December 2026)
+
+`play(asset, startAtMs)` holds a cut until its start time. Two additions were tried on top, on two TCL TVs of one model playing the mixed playlist in step for 150 s each:
+
+- A lead: each layer learned how long its staged cuts took from commit to `Started`, apart for video and for other assets, and committed timed cuts that much early.
+- `GaplessVideoConfig.displayDelayMs`: how much later than its position a screen's video reaches the display, added to the position the timeline keeps and to `Started`'s time, to line up a SurfaceView screen with a TextureView one.
+
+| Run | Video at cuts, apart, median / 95th | Pictures during clips, median / 95th | Images, median |
+| --- | --- | --- | --- |
+| Before (#145), TextureView and TextureView | 4 / 34 ms | n/a | 2 ms |
+| Lead for video and stills, TextureView and TextureView | 41 / 351 ms | 9 / 201 ms | 4 ms |
+| Lead for stills only, TextureView and TextureView | 6 / 29 ms | 4 / 16 ms | 1 ms |
+| Lead, TextureView and SurfaceView, no delay | 38 / 97 ms | 10 / 72 ms | 2 ms |
+| Lead, TextureView and SurfaceView with a 40 ms delay | 24 / 152 ms | 8 / 76 ms | 3 ms |
+| Lead for stills only, TextureView and SurfaceView with a 40 ms delay | 76 / 222 ms | 25 / 184 ms | 4 ms |
+
+Each device's own lateness against the schedule, at the median:
+
+| Build | Images | Pages | Video |
+| --- | --- | --- | --- |
+| Lead for video and stills | 1 to 4 ms | 4 to 6 ms | 23 to 37 ms early |
+| Lead for stills only | 3 ms | 5 to 7 ms | 68 to 72 ms late |
+| No lead | 12 to 15 ms late | 16 ms late | 69 to 72 ms late |
+
+A video starts moving as soon as its cut is committed, so a lead starts it early, and the time a clip takes to start varies by codec on these TVs (HEVC is slower), so one slow start taught a lead that put the next clip far ahead. The timeline already catches a late clip up, and both screens are late alike, so it doesn't part them. For images and pages the lead takes away about a frame of lateness and doesn't part the screens either.
+
+The display delay couldn't be judged. `samples/sync/compare.py` works from what each player reports, its positions and start times, and the delay deliberately shifts those, so the measure moves with the setting whether or not the pictures line up. It needs a measure of what's on the screen, such as a camera or a light sensor on both. The same limit applies to #145's 25 to 45 ms.
+
+Dropped: the lead for video, and the display delay. Kept: the hold for every kind of asset, the lead for images, pages and other assets that aren't video, and calling `play` a few hundred milliseconds ahead.
+
 ### Green frames at hard cuts (#131)
 
 Some decoders show a green frame when they draw before their first full picture. Recording forced hard cuts on TextureView, every frame checked, found none on the TCL TVs or the Xiaomi stick. The frame scanner stays in `samples/check/record.sh` for future recordings.

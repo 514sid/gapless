@@ -776,6 +776,108 @@ class GaplessControllerTest {
     }
 
     @Test
+    fun `an image played with a start time still ahead is cut to only once it's due`() = runTest {
+        val h = Harness(this, clock = GaplessClock { testScheduler.currentTime })
+        runCurrent()
+        h.controller.start(video("a"))
+        settle()
+        val image = GaplessAsset.Image("i", "photo.jpg")
+        h.controller.prepareNext(image)
+        runCurrent()
+        val plays = h.plays.size
+        val due = testScheduler.currentTime + 1_500L
+
+        h.controller.play(image, startAtMs = due)
+        advanceTimeBy(1_499L)
+        runCurrent()
+        assertEquals(plays, h.plays.size, "not cut to before its start")
+
+        advanceTimeBy(2L)
+        runCurrent()
+        assertEquals(plays + 1, h.plays.size)
+        assertEquals(image, h.current)
+    }
+
+    /** Times a staged cut to [asset] at [startAtMs], and has it show [latencyMs] after its commit. */
+    private fun TestScope.timedCut(h: Harness, asset: GaplessAsset, startAtMs: Long, latencyMs: Long) {
+        h.controller.prepareNext(asset)
+        runCurrent()
+        h.controller.play(asset, startAtMs = startAtMs)
+        advanceTimeBy((startAtMs - testScheduler.currentTime).coerceAtLeast(0L) + 1)
+        runCurrent()
+        val item = h.plays.last()
+        h.controller.onShown(item.playbackId, item.timedCutAt + latencyMs)
+        runCurrent()
+    }
+
+    /** When, on the test clock, a staged timed cut to [asset] at [startAtMs] is committed. */
+    private fun TestScope.committedAt(h: Harness, asset: GaplessAsset, startAtMs: Long): Long {
+        h.controller.prepareNext(asset)
+        runCurrent()
+        val plays = h.plays.size
+        h.controller.play(asset, startAtMs = startAtMs)
+        while (h.plays.size == plays) {
+            advanceTimeBy(1)
+            runCurrent()
+        }
+        h.controller.onShown(h.plays.last().playbackId, null)
+        runCurrent()
+        return testScheduler.currentTime
+    }
+
+    @Test
+    fun `a timed image is cut early by what the layer's staged image cuts took to show`() = runTest {
+        val h = Harness(this, autoShow = false, clock = GaplessClock { testScheduler.currentTime })
+        runCurrent()
+        h.controller.start(video("a"))
+        settle()
+
+        timedCut(h, GaplessAsset.Image("i", "photo.jpg"), testScheduler.currentTime + 1_000L, latencyMs = 15L)
+        val due = testScheduler.currentTime + 1_000L
+
+        assertEquals(due - 15L, committedAt(h, GaplessAsset.Image("j", "other.jpg"), due))
+    }
+
+    @Test
+    fun `a timed video is cut at its start time whatever earlier cuts took`() = runTest {
+        val h = Harness(this, autoShow = false, clock = GaplessClock { testScheduler.currentTime })
+        runCurrent()
+        h.controller.start(video("a"))
+        settle()
+
+        timedCut(h, GaplessAsset.Image("i", "photo.jpg"), testScheduler.currentTime + 1_000L, latencyMs = 15L)
+        timedCut(h, video("b"), testScheduler.currentTime + 1_000L, latencyMs = 90L)
+        val due = testScheduler.currentTime + 1_000L
+
+        assertEquals(due, committedAt(h, video("c"), due))
+    }
+
+    @Test
+    fun `a cut that had to load first or never reported its start teaches no lead`() = runTest {
+        val h = Harness(this, autoShow = false, clock = GaplessClock { testScheduler.currentTime })
+        runCurrent()
+        h.controller.start(video("a"))
+        settle()
+
+        // Not staged: loaded on play, so its latency says nothing about the next cut.
+        h.controller.play(GaplessAsset.Image("i", "photo.jpg"), startAtMs = testScheduler.currentTime)
+        runCurrent()
+        h.ready += h.lastPrepared().playbackId
+        advanceTimeBy(200)
+        runCurrent()
+        h.controller.onShown(h.plays.last().playbackId, System.currentTimeMillis() + 300L)
+        runCurrent()
+        // Staged, but its start was never reported: the show timeout passes no start time.
+        h.controller.prepareNext(GaplessAsset.Image("j", "other.jpg"))
+        runCurrent()
+        h.controller.play(GaplessAsset.Image("j", "other.jpg"), startAtMs = testScheduler.currentTime)
+        settle()
+
+        val due = testScheduler.currentTime + 1_000L
+        assertEquals(due, committedAt(h, GaplessAsset.Image("k", "third.jpg"), due), "committed on time")
+    }
+
+    @Test
     fun `a play called while another waits for its start time replaces it`() = runTest {
         val h = Harness(this, clock = GaplessClock { testScheduler.currentTime })
         runCurrent()

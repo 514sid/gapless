@@ -181,20 +181,20 @@ internal class PlayerOrchestrator(
         image.onPlaybackError = { message -> onError?.invoke(message) }
         image.onCompleted = { playbackId -> onCompleted?.invoke(playbackId) }
         image.onShown = { playbackId ->
-            onShown?.invoke(playbackId, null)
+            onShown?.invoke(playbackId, System.currentTimeMillis())
             onReplacementShown()
         }
         web.onShown = { playbackId ->
-            onShown?.invoke(playbackId, null)
+            onShown?.invoke(playbackId, System.currentTimeMillis())
             onReplacementShown()
         }
         content.onShown = { playbackId ->
-            onShown?.invoke(playbackId, null)
+            onShown?.invoke(playbackId, System.currentTimeMillis())
             onReplacementShown()
         }
         input.onError = { message -> onError?.invoke(message) }
         input.onShown = { playbackId ->
-            onShown?.invoke(playbackId, null)
+            onShown?.invoke(playbackId, System.currentTimeMillis())
             // The input's picture is on its surface; the asset it replaced can go.
             if (cover != ActiveContent.NONE) coverHandler.postDelayed(::uncover, UNCOVER_DELAY_MS)
         }

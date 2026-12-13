@@ -6,10 +6,11 @@
 # Defaults: 90 seconds of the mixed playlist, muted. The extras go to both devices, for example
 # "--ez surface true" or "--ef volume 1". Both devices have to be on one network; the leader's
 # address is taken from its serial if that is ip:port, from the device otherwise, or from
-# SYNC_LEADER_IP. Writes the logs into sync-<date>/ and runs ../sync/compare.py on them.
+# SYNC_LEADER_IP. SYNC_FOLLOWER_EXTRAS go to the follower only, for example "--ez surface true" to
+# compare two video paths. Writes the logs into sync-<date>/ and runs ../sync/compare.py on them.
 
 set -u
-[ $# -ge 2 ] || { sed -n '2,9p' "$0"; exit 2; }
+[ $# -ge 2 ] || { sed -n '2,10p' "$0"; exit 2; }
 LEADER=$1; FOLLOWER=$2; SECS=${3:-90}
 shift 2; [ $# -gt 0 ] && shift
 [ $# -gt 0 ] || set -- --es playlist mixed --ef volume 0
@@ -33,7 +34,8 @@ done
 echo "leader $LEADER ($IP), follower $FOLLOWER, $SECS s, extras: $*"
 adb -s "$LEADER" shell am start -S -n $PKG/.MainActivity --es sync leader "$@" >/dev/null
 sleep 3
-adb -s "$FOLLOWER" shell am start -S -n $PKG/.MainActivity --es sync "$IP" "$@" >/dev/null
+# SYNC_FOLLOWER_EXTRAS go to the follower only, for comparing two video paths or delays.
+adb -s "$FOLLOWER" shell am start -S -n $PKG/.MainActivity --es sync "$IP" "$@" $SYNC_FOLLOWER_EXTRAS >/dev/null
 sleep $((SECS + 12))
 
 for n in leader follower; do

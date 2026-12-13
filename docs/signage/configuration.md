@@ -27,6 +27,12 @@ What SurfaceView costs:
 - Screenshots show it as black, since the video isn't in the app's window. This matters for proof-of-play.
 - On MediaTek TVs closing the hardware video plane can blank the screen for a moment; see [SurfaceView cuts](../surfaceview-cuts.md).
 
+## Screens in step
+
+For a video wall or screens side by side playing to one schedule (`play(asset, startAtMs)`), give every screen the same video path, and the same hardware if you can. Two TCL TVs on TextureView kept their video within 6 ms at the median and 29 ms at the 95th percentile at cuts, and within one frame through the clips. On SurfaceView they were looser with each other (101 ms at the 95th percentile). With one TV on each path, the SurfaceView one's timing ran 25 to 45 ms behind (#145).
+
+Call `play` a few hundred milliseconds before each slot, with the slot's start time, and stage the asset well before that: the library holds the cut until the start time, for images and pages as well as video, and cuts to an image or page slightly early so it appears on time. A call at the start time itself is already late by however long the call took to arrive.
+
 ## Two decoders or one
 
 A seamless cut needs two decoders at once: the one playing, and the one with the next clip staged on its first frame. Most sticks and boxes manage it. Some low-end TVs don't, and some open a second decoder that then misbehaves.

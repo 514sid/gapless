@@ -106,7 +106,9 @@ class SyncedRunner(
         var next = slot(n)
         controller.prepareNext(next.asset)
         while (true) {
-            waitUntil(next.startMs + lateMs)
+            // Anchored, play is called a little ahead: the controller holds the cut, committing it
+            // early by what its cuts take to reach the screen.
+            waitUntil(next.startMs + lateMs - if (anchor && lateMs == 0L) PLAY_AHEAD_MS else 0L)
             pending = next
             if (anchor) controller.play(next.asset, startAtMs = next.startMs) else controller.play(next.asset)
             // Stage the following asset once this one is on screen or failed, but early enough
@@ -162,5 +164,6 @@ class SyncedRunner(
         const val TAG = "GaplessSync"
         const val JOIN_LEAD_MS = 3_000L
         const val STAGE_LEAD_MS = 1_500L
+        const val PLAY_AHEAD_MS = 400L
     }
 }
