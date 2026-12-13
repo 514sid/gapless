@@ -1,7 +1,10 @@
 package io.screenly.labs.gapless
 
+import androidx.compose.runtime.Composable
+
 /**
- * A single piece of media to play: a [Video], an [Image], a [Web] page or a TV [Input]. The type decides how it
+ * A single piece of media to play: a [Video], an [Image], a [Web] page, a TV [Input], or the app's
+ * own [Content]. The type decides how it
  * is rendered. A host that gets a MIME type from its content source can pick the type with
  * [kindOf].
  *
@@ -202,8 +205,41 @@ public sealed interface GaplessAsset {
         override val requestHeaders: Map<String, String> get() = emptyMap()
     }
 
+    /**
+     * The app's own Compose UI shown as an asset: a clock, a queue panel, a menu board, the song
+     * now playing. It is cut to, placed and layered like any other asset, and it costs far less
+     * than a web page: no WebView, no page load. The app keeps what it shows current itself.
+     *
+     * The next content is composed out of sight in the layer's second slot when it is staged, so
+     * the cut to it is seamless, and [GaplessEvent.Started] comes once it has been drawn. It fills
+     * its [placement] on [backgroundColor]; [fit] has no effect.
+     *
+     * Two `Content` assets are the same only if their [content] is the same object, as for any
+     * data class holding a lambda. Keep each composable in a `val` that lives as long as the
+     * playlist, so playing an unchanged layer again with [GaplessController.play] keeps it on
+     * screen instead of cutting to a new copy.
+     *
+     * @property content What to show. It fills the asset's placement.
+     */
+    public data class Content(
+        override val id: String,
+        val content: @Composable () -> Unit,
+        override val backgroundColor: Int = BLACK,
+        override val placement: GaplessPlacement = GaplessPlacement.Full,
+        override val layer: Int = 0,
+    ) : GaplessAsset {
+        /** App content has no address: this is `content:` and the [id]. */
+        override val uri: String get() = "content:$id"
+
+        /** App content fills its placement; fit has no effect. */
+        override val fit: GaplessFit get() = GaplessFit.Contain
+
+        /** App content makes no requests of its own through the library. */
+        override val requestHeaders: Map<String, String> get() = emptyMap()
+    }
+
     /** Which asset type plays a MIME type, or which a layer allows; see [GaplessAsset.kindOf]. */
-    public enum class Kind { Video, Image, Web, Input }
+    public enum class Kind { Video, Image, Web, Input, Content }
 
     public companion object {
         private const val BLACK = 0xFF000000.toInt()

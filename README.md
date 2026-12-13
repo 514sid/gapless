@@ -19,7 +19,7 @@ Amazon Fire TV Stick 4K, Xiaomi TV Stick 4K, a TCL Android TV, and boxes on Rock
 ## Features
 
 - **Zero black frames** — next asset is buffered before the current one finishes
-- **Mixed media** — video (MP4, HLS, DASH, RTSP via ExoPlayer), images (Coil), web pages (WebView) and a TV's HDMI inputs (TvView) in the same playlist
+- **Mixed media** — video (MP4, HLS, DASH, RTSP via ExoPlayer), images (Coil), web pages (WebView), a TV's HDMI inputs (TvView) and the app's own Compose UI in the same playlist
 - **Rotation** — built-in 0/90/180/270 degree content rotation without affecting the composable's layout bounds
 
 ---
@@ -223,9 +223,9 @@ val webConfig = remember {
 
 ### `GaplessAsset`
 
-An asset is a `GaplessAsset.Video`, a `GaplessAsset.Image`, a `GaplessAsset.Web` page or a TV's
-`GaplessAsset.Input` (see [TV inputs](#tv-inputs)). Each has only the fields that apply to it. All of them share
-these:
+An asset is a `GaplessAsset.Video`, a `GaplessAsset.Image`, a `GaplessAsset.Web` page, a TV's
+`GaplessAsset.Input` (see [TV inputs](#tv-inputs)) or the app's own `GaplessAsset.Content` (see
+[App content](#app-content)). Each has only the fields that apply to it. All of them share these:
 
 ```kotlin
 id              = "unique-id",          // stable across list updates
@@ -274,14 +274,14 @@ type.
 If your content source gives you MIME types, `GaplessAsset.kindOf(mimeType)` says which type plays it:
 `Kind.Video` for `video/*` and stream types, `Kind.Image` for `image/*`, `Kind.Web` for `text/html` and
 `application/xhtml+xml`, or null for anything else. It ignores case and parameters such as `; charset=utf-8`.
-It never returns `Kind.Input`, which exists for `layerKinds`.
+It never returns `Kind.Input` or `Kind.Content`, which exist for `layerKinds`.
 
 ```kotlin
 val asset = when (GaplessAsset.kindOf(item.mimeType)) {
     GaplessAsset.Kind.Video -> GaplessAsset.Video(item.id, item.url, mimeType = item.mimeType)
     GaplessAsset.Kind.Image -> GaplessAsset.Image(item.id, item.url)
     GaplessAsset.Kind.Web -> GaplessAsset.Web(item.id, item.url, refreshIntervalMs = 60_000)
-    GaplessAsset.Kind.Input, null -> return // not something the player shows
+    GaplessAsset.Kind.Input, GaplessAsset.Kind.Content, null -> return // not something the player shows
 }
 ```
 
@@ -902,6 +902,35 @@ adb shell setprop log.tag.GaplessPlayer VERBOSE   # app sample tag; lasts until 
 ```
 
 ---
+
+## App content
+
+`GaplessAsset.Content` shows a composable from the app as an asset: a clock, a queue panel, a menu board, the
+song now playing. It is placed, layered and cut to like any other asset, and it costs far less than a web page
+on a low-end stick: no WebView, no renderer process, no page load.
+
+```kotlin
+// One object for as long as the playlist uses it; see below.
+val clock = GaplessAsset.Content("clock", content = { Clock() }, placement = GaplessPlacement(x = 0.7f, width = 0.3f), layer = 1)
+
+controller.play(listOf(
+    GaplessAsset.Video("promo", "https://example.com/promo.mp4", placement = GaplessPlacement(width = 0.7f)),
+    clock,
+))
+```
+
+- The app keeps what it shows current itself, from its own state or data source. The library only places it,
+  cuts to it and reports it.
+- It is staged like an image: composed out of sight in the layer's second slot when prepared, so the cut to
+  it is seamless. `Started` comes once it has been drawn.
+- It fills its `placement` on its `backgroundColor`, clipped to that area. `fit` has no effect; size the
+  composable to its space yourself.
+- Two `Content` assets are equal only if their `content` is the same object, as for any data class holding a
+  lambda. Keep each one in a `val` that lives as long as the playlist. Built afresh each time, as in
+  `play(listOf(GaplessAsset.Content("clock", { Clock() })))` inside a loop, it never matches what is on
+  screen, so `play(list)` cuts to a new copy of it at every call instead of leaving it alone.
+- The composable runs in the player's composition, so it sees the app's `CompositionLocal`s, such as its theme.
+- It draws above SurfaceView video, like images and pages, and it rotates with the player.
 
 ## TV inputs
 

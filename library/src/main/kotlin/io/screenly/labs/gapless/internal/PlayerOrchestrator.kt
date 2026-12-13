@@ -12,6 +12,7 @@ import io.screenly.labs.gapless.GaplessAsset
 import io.screenly.labs.gapless.GaplessPlacement
 import io.screenly.labs.gapless.GaplessVideoConfig
 import io.screenly.labs.gapless.GaplessWebConfig
+import io.screenly.labs.gapless.internal.content.ContentStateMachine
 import io.screenly.labs.gapless.internal.image.ImageStateMachine
 import io.screenly.labs.gapless.internal.input.InputStateMachine
 import io.screenly.labs.gapless.internal.video.DecoderBudget
@@ -34,7 +35,7 @@ internal sealed interface PlayerCommand {
     data object Stop : PlayerCommand
 }
 
-internal enum class ActiveContent { NONE, VIDEO, IMAGE, WEB, INPUT }
+internal enum class ActiveContent { NONE, VIDEO, IMAGE, WEB, INPUT, CONTENT }
 
 /**
  * Routes [PlayerCommand]s to the per-media state machines.
@@ -73,6 +74,7 @@ internal class PlayerOrchestrator(
     val image = ImageStateMachine(context, scope)
     val web = WebStateMachine(context, scope, webConfig)
     val input = InputStateMachine(context)
+    val content = ContentStateMachine()
 
     /** How far the player is turned, in degrees clockwise. */
     private var rotation = 0
@@ -142,6 +144,7 @@ internal class PlayerOrchestrator(
             ActiveContent.VIDEO -> video?.isNextReady == true
             // Nothing to stage: an input is tuned at its cut.
             ActiveContent.INPUT -> true
+            ActiveContent.CONTENT -> content.isPrepareComplete
             ActiveContent.NONE  -> false
         }
     }
@@ -182,6 +185,10 @@ internal class PlayerOrchestrator(
             onReplacementShown()
         }
         web.onShown = { playbackId ->
+            onShown?.invoke(playbackId, null)
+            onReplacementShown()
+        }
+        content.onShown = { playbackId ->
             onShown?.invoke(playbackId, null)
             onReplacementShown()
         }
@@ -234,6 +241,7 @@ internal class PlayerOrchestrator(
             is PlaybackItem.Image -> GaplessAsset.Kind.Image
             is PlaybackItem.Web -> GaplessAsset.Kind.Web
             is PlaybackItem.Input -> GaplessAsset.Kind.Input
+            is PlaybackItem.Content -> GaplessAsset.Kind.Content
         }
         if (kind !in allow) return "${kind.name} assets are not allowed in this layer"
         // A TvView is a SurfaceView, which can't be turned.
@@ -303,28 +311,39 @@ internal class PlayerOrchestrator(
 
         when (item) {
             is PlaybackItem.Video -> {
+                if (activeContent != ActiveContent.CONTENT) content.clear()
                 if (activeContent != ActiveContent.IMAGE) image.clear()
                 if (activeContent != ActiveContent.WEB) web.clear()
                 videoEngine().prepare(item)
                 lastPreparedContent = ActiveContent.VIDEO
             }
             is PlaybackItem.Image -> {
+                if (activeContent != ActiveContent.CONTENT) content.clear()
                 if (activeContent != ActiveContent.WEB) web.clear()
                 if (activeContent != ActiveContent.VIDEO) clearVideo()
                 image.prepare(item)
                 lastPreparedContent = ActiveContent.IMAGE
             }
             is PlaybackItem.Web -> {
+                if (activeContent != ActiveContent.CONTENT) content.clear()
                 if (activeContent != ActiveContent.IMAGE) image.clear()
                 if (activeContent != ActiveContent.VIDEO) clearVideo()
                 web.prepare(item)
                 lastPreparedContent = ActiveContent.WEB
             }
             is PlaybackItem.Input -> {
+                if (activeContent != ActiveContent.CONTENT) content.clear()
                 if (activeContent != ActiveContent.IMAGE) image.clear()
                 if (activeContent != ActiveContent.WEB) web.clear()
                 if (activeContent != ActiveContent.VIDEO) clearVideo()
                 lastPreparedContent = ActiveContent.INPUT
+            }
+            is PlaybackItem.Content -> {
+                if (activeContent != ActiveContent.IMAGE) image.clear()
+                if (activeContent != ActiveContent.WEB) web.clear()
+                if (activeContent != ActiveContent.VIDEO) clearVideo()
+                content.prepare(item)
+                lastPreparedContent = ActiveContent.CONTENT
             }
         }
     }
@@ -373,6 +392,11 @@ internal class PlayerOrchestrator(
                 input.play(item)
                 activeContent = ActiveContent.INPUT
             }
+            is PlaybackItem.Content -> {
+                if (!content.isPrepareComplete) reportMissed(item)
+                content.play(item)
+                activeContent = ActiveContent.CONTENT
+            }
         }
 
         if (previous == activeContent) return
@@ -404,6 +428,7 @@ internal class PlayerOrchestrator(
         image.clear()
         web.clear()
         input.clear()
+        content.clear()
     }
 
     /**
@@ -415,12 +440,13 @@ internal class PlayerOrchestrator(
         if (!videoHold) video?.clear()
     }
 
-    private fun cleanup(content: ActiveContent) {
-        when (content) {
+    private fun cleanup(kind: ActiveContent) {
+        when (kind) {
             ActiveContent.VIDEO -> video?.retire()
             ActiveContent.IMAGE -> image.clear()
             ActiveContent.WEB   -> web.clear()
             ActiveContent.INPUT -> input.clear()
+            ActiveContent.CONTENT -> this.content.clear()
             ActiveContent.NONE  -> Unit
         }
     }
@@ -442,6 +468,7 @@ internal class PlayerOrchestrator(
         web.release()
         image.clear()
         input.clear()
+        content.clear()
     }
 
     private companion object {

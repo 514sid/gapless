@@ -1121,6 +1121,76 @@ class GaplessControllerTest {
         assertTrue(h.eventsOf<GaplessEvent.Ended>().isEmpty())
     }
 
+    // App content and TV inputs
+
+    @Test
+    fun `app content plays as its composable, with its place and background`() = runTest {
+        val content: @androidx.compose.runtime.Composable () -> Unit = {}
+        val place = GaplessPlacement(x = 0.7f, width = 0.3f)
+        val h = started(GaplessAsset.Content("clock", content, backgroundColor = 0xFF263238.toInt(), placement = place))
+
+        val item = h.plays.last() as PlaybackItem.Content
+        assertTrue(item.content === content)
+        assertEquals(place, item.framing.placement)
+        assertEquals(0xFF263238.toInt(), item.framing.backgroundColor)
+        assertEquals("clock", h.current?.id)
+    }
+
+    @Test
+    fun `the same app content in a layout keeps playing`() = runTest {
+        val clock = GaplessAsset.Content("clock", content = {})
+        val h = started(clock)
+        val playsBefore = h.plays.size
+
+        h.controller.play(listOf(clock))
+        settle()
+
+        assertEquals(playsBefore, h.plays.size)
+        assertEquals(1, h.eventsOf<GaplessEvent.Started>().size)
+    }
+
+    @Test
+    fun `app content with a new composable under the same id is cut to`() = runTest {
+        val h = started(GaplessAsset.Content("clock", content = {}))
+        val playsBefore = h.plays.size
+
+        h.controller.play(listOf(GaplessAsset.Content("clock", content = {})))
+        settle()
+
+        assertEquals(playsBefore + 1, h.plays.size)
+    }
+
+    @Test
+    fun `a TV input plays as its input id, with its volume and framing`() = runTest {
+        val place = GaplessPlacement(width = 0.75f)
+        val h = started(GaplessAsset.Input("tv", inputId = "hdmi2", volume = 0.5f, fit = GaplessFit.Cover, placement = place))
+
+        val item = h.plays.last() as PlaybackItem.Input
+        assertEquals("hdmi2", item.inputId)
+        assertEquals(0.5f, item.volume)
+        assertEquals(GaplessFit.Cover, item.framing.fit)
+        assertEquals(place, item.framing.placement)
+    }
+
+    @Test
+    fun `the same TV input in a layout keeps playing`() = runTest {
+        val tv = GaplessAsset.Input("tv", inputId = "hdmi2")
+        val h = started(tv)
+        val playsBefore = h.plays.size
+
+        h.controller.play(listOf(tv))
+        settle()
+
+        assertEquals(playsBefore, h.plays.size)
+    }
+
+    @Test
+    fun `a TV input with a volume out of range is rejected`() = runTest {
+        val controller = Harness(this).controller
+        assertThrows<IllegalArgumentException> { controller.play(GaplessAsset.Input("tv", inputId = "hdmi2", volume = 1.5f)) }
+        assertThrows<IllegalArgumentException> { controller.play(GaplessAsset.Input("tv", inputId = "")) }
+    }
+
     @Test
     fun `an asset given a new place in a layout is loaded again and cut to`() = runTest {
         val a = video("a")

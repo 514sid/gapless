@@ -102,6 +102,10 @@ class Scenarios {
 
     @Test fun rotated() = check("rotated")
 
+    @Test fun app_content_texture() = check("app_content_texture")
+
+    @Test fun app_content_surface() = check("app_content_surface")
+
     @Test fun layouts_texture() = check("layouts_texture")
 
     @Test fun uhd_texture() = check("uhd_texture")

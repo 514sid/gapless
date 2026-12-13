@@ -23,6 +23,7 @@ data class SampleItem(val asset: GaplessAsset, val durationMs: Long) {
             is GaplessAsset.Image -> asset.copy(placement = placement, layer = layer)
             is GaplessAsset.Web -> asset.copy(placement = placement, layer = layer)
             is GaplessAsset.Input -> asset.copy(placement = placement, layer = layer)
+            is GaplessAsset.Content -> asset.copy(placement = placement, layer = layer)
         },
     )
 }
@@ -67,6 +68,13 @@ class SampleManifest(
         playlists,
     )
 
+    /** The same media with the native clock as an item named `native_clock`, playing for 10 seconds. */
+    fun withNativeClock(): SampleManifest = SampleManifest(
+        items + ("native_clock" to SampleItem(nativeClockAsset, NATIVE_CLOCK_DURATION_MS)),
+        broken,
+        playlists,
+    )
+
     /** The same media with every page script and readiness wait removed, for comparison. */
     fun withoutScripts(): SampleManifest = mapAssets { a ->
         if (a is GaplessAsset.Web) a.copy(javaScript = null, waitForPageReady = false) else a
@@ -81,6 +89,7 @@ class SampleManifest(
             is GaplessAsset.Image -> a.copy(fit = f, backgroundColor = bg)
             is GaplessAsset.Web -> a.copy(fit = f, backgroundColor = bg)
             is GaplessAsset.Input -> a.copy(fit = f, backgroundColor = bg)
+            is GaplessAsset.Content -> a.copy(backgroundColor = bg)
         }
     }
 
@@ -106,6 +115,7 @@ class SampleManifest(
                 is GaplessAsset.Web -> a.copy(uri = uri, requestHeaders = headers)
                 // An input is on the device, not fetched.
                 is GaplessAsset.Input -> a
+                is GaplessAsset.Content -> a
             }
         }
     }
@@ -125,6 +135,7 @@ class SampleManifest(
 
     companion object {
         const val INPUT_DURATION_MS = 10_000L
+        const val NATIVE_CLOCK_DURATION_MS = 10_000L
         const val PATH = "samples/samples.json"
         private const val ASSET_PREFIX = "file:///android_asset/samples/"
 
@@ -169,7 +180,7 @@ class SampleManifest(
                     muted = a.optBoolean("muted"),
                     fit = fit, backgroundColor = background,
                 )
-                GaplessAsset.Kind.Input, null -> throw IllegalArgumentException("Sample \"$id\" has unsupported mimeType \"$mimeType\"")
+                GaplessAsset.Kind.Input, GaplessAsset.Kind.Content, null -> throw IllegalArgumentException("Sample \"$id\" has unsupported mimeType \"$mimeType\"")
             }
         }
 

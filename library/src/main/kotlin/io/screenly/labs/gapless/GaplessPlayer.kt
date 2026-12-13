@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.layout.onSizeChanged
+import io.screenly.labs.gapless.internal.content.ContentPlayer
 import io.screenly.labs.gapless.internal.input.InputPlayer
 import io.screenly.labs.gapless.internal.ActiveContent
 import io.screenly.labs.gapless.internal.PlayerOrchestrator
@@ -217,6 +218,12 @@ private fun PlayerLayer(
             onDisplayError = orchestrator.image::onDisplayError,
             onDisplayed = orchestrator.image::onDisplayed,
             onAnimationEnd = orchestrator.image::onAnimationEnd,
+        )
+
+        ContentPlayer(
+            machine = orchestrator.content,
+            visible = active == ActiveContent.CONTENT || cover == ActiveContent.CONTENT,
+            modifier = Modifier.fillMaxSize(),
         )
 
         WebPlayer(

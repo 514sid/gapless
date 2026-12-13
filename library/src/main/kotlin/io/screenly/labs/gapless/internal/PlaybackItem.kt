@@ -62,6 +62,12 @@ internal sealed class PlaybackItem {
         val requestHeaders: Map<String, String> = emptyMap(),
     ) : PlaybackItem()
 
+    /** The app's own composable. */
+    data class Content(
+        val content: @androidx.compose.runtime.Composable () -> Unit,
+        val framing: Framing = Framing(),
+    ) : PlaybackItem()
+
     /** A TV input such as an HDMI port, shown in a TvView. */
     data class Input(
         val inputId: String,

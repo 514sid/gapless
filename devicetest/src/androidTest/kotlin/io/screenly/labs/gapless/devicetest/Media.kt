@@ -1,5 +1,21 @@
 package io.screenly.labs.gapless.devicetest
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.sp
 import android.media.MediaCodecList
 import android.media.MediaCodecInfo
 import android.media.MediaExtractor
@@ -79,6 +95,8 @@ object Media {
         // Sound and no video, given as a video.
         "audio_only_m4a" to video("broken_audio_only_m4a.m4a", "video/mp4", 1920, 1080, 30, 5_000).copy(soundOnly = true),
         "audio_only_mp3" to video("broken_audio_only_mp3.mp3", "video/mp4", 1920, 1080, 30, 5_000).copy(soundOnly = true),
+        // A clock drawn in Compose by the app, played as a GaplessAsset.Content.
+        "app_clock" to Sample("", GaplessAsset.Kind.Content, "", durationMs = 3_000),
         // Above what any decoder declares it can play.
         "broken_8k" to video("broken_hevc_4320p.mp4", "video/mp4", 7680, 4320, 30),
     )
@@ -89,6 +107,9 @@ object Media {
         Sample(file, GaplessAsset.Kind.Video, mime, w, h, fps, durationMs)
 
     fun sample(name: String): Sample = samples.getValue(name)
+
+    /** The app_clock sample's composable: one object, as an app would keep it. */
+    private val appClock: @Composable () -> Unit = { AppClock() }
 
     /**
      * The asset for sample [name], with an id of its own ([name]#[n]) so that the same file can be
@@ -116,6 +137,7 @@ object Media {
             )
             GaplessAsset.Kind.Image -> GaplessAsset.Image(id = id, uri = uri, animationLoops = s.loops, layer = layer, placement = placement)
             GaplessAsset.Kind.Web -> GaplessAsset.Web(id = id, uri = uri, layer = layer, placement = placement)
+            GaplessAsset.Kind.Content -> GaplessAsset.Content(id = id, content = appClock, layer = layer, placement = placement)
             GaplessAsset.Kind.Input -> error("Sample \"$name\" can't be an input")
         }
     }
@@ -235,5 +257,20 @@ object Media {
                             caps.profileLevels.any { it.profile == profile && it.level >= level })
                 }.getOrDefault(false)
         }
+    }
+}
+
+/** A clock drawn in Compose: the time to a tenth of a second, so it changes on every frame it's drawn in. */
+@Composable
+private fun AppClock() {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) withFrameMillis { now = System.currentTimeMillis() }
+    }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        BasicText(
+            "%tT.%d".format(now, now / 100 % 10),
+            style = TextStyle(color = Color.White, fontSize = 96.sp, fontFamily = FontFamily.Monospace),
+        )
     }
 }

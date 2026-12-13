@@ -37,6 +37,7 @@ The scenarios also run as ordinary instrumented tests (`./gradlew :devicetest:co
 | `high_fps_texture`, `high_fps_surface` | 60 fps H.264, HEVC and VP9, 50 fps H.264, and one 120 fps clip | seamless. Every clip has to play at its own speed and show at least 75% of the frames the display can show of it. The 120 fps clip may be refused instead, if no decoder declares it. |
 | `fast_texture`, `fast_surface` | one-second clips back to back | seamless |
 | `content_texture`, `content_surface` | images and a page between videos | |
+| `app_content_texture`, `app_content_surface` | a clock drawn in Compose (`GaplessAsset.Content`) between videos, a page and an image | start each cut to the clock within 250 ms of when it was due |
 | `sound_texture`, `sound_surface` | clips with their sound on | |
 | `unstaged_texture` | each clip played with nothing staged, loading at the cut | |
 | `short_cut_texture` | clips given a `durationMs` of 3 s, half their file | seamless |

@@ -845,6 +845,7 @@ public class GaplessController(
             is GaplessAsset.Image -> {
                 asset.animationLoops?.let { require(it > 0) { "Image \"$id\" animationLoops must be positive" } }
             }
+            is GaplessAsset.Content -> Unit
             is GaplessAsset.Input -> {
                 require(asset.volume in 0f..1f) { "Input \"$id\" volume ${asset.volume} is outside 0.0..1.0" }
             }
@@ -889,6 +890,7 @@ public class GaplessController(
                 framing = framing,
                 requestHeaders = g.requestHeaders,
             )
+            is GaplessAsset.Content -> PlaybackItem.Content(content = g.content, framing = framing)
             is GaplessAsset.Input -> PlaybackItem.Input(
                 inputId = g.inputId,
                 volume = g.volume,

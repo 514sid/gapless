@@ -69,6 +69,12 @@ Transcode at upload, in your content pipeline, rather than hoping users export a
 - An overlay page (lower third, clock, ticker) sets no background on `html` and `body` and is played with a fully transparent `backgroundColor`, so the layers below show through. See `backgroundColor` under [`GaplessAsset`](../../README.md#gaplessasset) in the README.
 - Video with transparency has to play inside such a page, as a WebM with VP9 alpha in a `<video>` tag. A video asset is always opaque, whatever it was encoded with.
 
+## App content
+
+- Text and data the app already has, such as a clock, a queue, prices or a menu, are cheaper as a `GaplessAsset.Content` composable than as a page: no WebView or page load, which matters most on sticks with 1 to 2 GB of memory.
+- Use a page instead when the content comes from a CMS as HTML, or needs to change without an app update.
+- Keep each `Content` asset in a `val` for the life of the playlist, so replaying a layout leaves it on screen. See [App content](../../README.md#app-content).
+
 ## TV inputs
 
 - An HDMI input shows as a `GaplessAsset.Input` on TVs whose maker provides a TV input service. Check `TvInputManager.getTvInputList` on the target model before planning a layout around one; sticks and boxes have none.

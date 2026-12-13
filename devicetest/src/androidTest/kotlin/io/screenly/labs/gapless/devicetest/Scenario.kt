@@ -171,6 +171,24 @@ data class Scenario(
             playlist("page_timer", "image_png", "page_timer", "h264_720p30", "page_timer", "image_png", layer = 1, placement = GaplessPlacement(0f, 0.8f, 1f, 0.2f)),
         )
 
+        /** The app's own Compose clock between clips, a page and an image. */
+        private fun appContent() = playlist(
+            "app_clock", "h264_1080p30", "app_clock", "hevc_1080p30", "app_clock", "page_timer", "app_clock", "image_jpg", "app_clock", "h264_1080p30",
+        )
+
+        /**
+         * App content is staged like an image, so each cut to it must show it on time: its Started
+         * no later than [LATER_MS] after it was due.
+         */
+        private val appContentOnTime: (Analysis) -> List<String> = { a ->
+            val cuts = a.cuts.filter { Media.sampleOf(it.to).kind == GaplessAsset.Kind.Content }
+            buildList {
+                if (cuts.isEmpty()) add("no cut to app content was measured")
+                cuts.filter { (it.startedLateMs ?: Double.MAX_VALUE) > LATER_MS }
+                    .forEach { add("${it.to} started ${it.startedLateMs?.toInt() ?: "no"} ms late") }
+            }
+        }
+
         /** Layouts in turn: a clip full screen, the same clip with an image in a corner, the clip moved, another clip. */
         private fun layouts(): List<List<GaplessAsset>> {
             val clip = Media.asset("h264_1080p30", 0)
@@ -386,6 +404,9 @@ data class Scenario(
                 "rotated", surface, listOf(playlist("h264_portrait", "h264_1080p30", "h264_portrait", "h264_1080p30")),
                 rotation = GaplessRotation.Deg90, videoCuts = seamless, check = drawnOnTextures,
             ),
+            // The app's own Compose UI as an asset, between clips, a page and an image.
+            Scenario("app_content_texture", texture, listOf(appContent()), needs = setOf("hevc_1080p30"), check = appContentOnTime),
+            Scenario("app_content_surface", surface, listOf(appContent()), needs = setOf("hevc_1080p30"), check = appContentOnTime),
             // Whole-screen layouts switched with one play() each.
             Scenario("layouts_texture", texture, emptyList(), steps = layouts(), needs = setOf("hevc_1080p30"), check = layoutKeepsClip),
             // Clips above 1080p.

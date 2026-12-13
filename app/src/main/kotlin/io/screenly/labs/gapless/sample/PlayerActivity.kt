@@ -121,6 +121,8 @@ class PlayerActivity : ComponentActivity() {
             // --es input <id> adds the TV input with that id as "input", to name in --es ids;
             // --es input hdmi picks the first HDMI port with something plugged in.
             .withInput(resolveInput(intent.getStringExtra(EXTRA_INPUT)))
+            // native_clock, a clock drawn in Compose, can be named in --es ids like any sample.
+            .withNativeClock()
         val playlistName = intent.getStringExtra(EXTRA_PLAYLIST) ?: DEFAULT_PLAYLIST
         val volume = intent.getFloatExtra(EXTRA_VOLUME, 1f)
         val showClock = intent.getBooleanExtra(EXTRA_CLOCK, false)
@@ -188,6 +190,11 @@ class PlayerActivity : ComponentActivity() {
                 ),
                 // A see-through page over the whole of a clip: a lower third and a clock.
                 listOf(asset("h264_1080p30", GaplessPlacement.Full), asset("web_lower_third", GaplessPlacement.Full, layer = 1)),
+                // A clock drawn in Compose in a side panel, not a page.
+                listOf(
+                    asset("hevc_1080p30", GaplessPlacement(width = 0.7f)),
+                    asset("native_clock", GaplessPlacement(x = 0.7f, width = 0.3f), layer = 1),
+                ),
             )
             LayoutRunner(lifecycleScope, controller, layouts, holdMs = intent.getIntExtra(EXTRA_HOLD_MS, 3_000).toLong()).start()
         }
