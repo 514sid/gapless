@@ -189,7 +189,8 @@ samples/soak/soak.sh 24 300
 The arguments are the length in hours (24 by default) and the seconds between samples (300). It keeps the computer awake with `caffeinate` and writes into `soak-<date>/` in the current directory:
 
 - `logcat.txt`: the player's logs, reconnecting if adb drops.
-- `samples.csv`: every interval, the device's uptime, the player's process id, its memory (total, Java, native, graphics), threads, open files and CPU time, system free memory and swap, load, the codec processes' memory, the WebView renderer's memory including swap, and whether the player is on screen.
+- `samples.csv`: every interval, the device's uptime, the player's process id, its memory (total, Java, native, graphics), threads, open files and CPU time, system free memory and swap, load, the codec processes' memory, the WebView renderer's memory including swap, whether the player is on screen, and the memory used by all processes, by the kernel (video and graphics buffers among it) and by compressed swap.
+- `processes.csv`: every interval, the ten biggest processes on the device and their memory, to show which one grew when free memory falls.
 - `events.txt`: start, end, and anything the script did, such as relaunching the app after the player was off screen for two samples. It checks the screen rather than the process: Android restarts the `:player` process for its service without bringing the activity back.
 
 When the run ends it writes `summary.md` with `soak/report.py`, which you can also run on a run in progress:

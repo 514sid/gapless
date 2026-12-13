@@ -53,6 +53,9 @@ log "soak start: $HOURS h, sample every ${INTERVAL}s, device $SERIAL, playlist $
 # A small log buffer loses lines: Android prunes the chattiest apps first, and vendor codec and
 # graphics services can push the player's own lines out. 16 MiB holds; devices that refuse keep theirs.
 $A logcat -G 16M >/dev/null 2>&1 || log "could not raise the log buffer: $($A logcat -g | head -1)"
+# The library logs Started and Ended at debug level, which most devices drop. The setting is
+# lost on reboot, so it is set again each run.
+for tag in GaplessPlayer GaplessVideo; do $A shell setprop log.tag.$tag VERBOSE; done
 $A logcat -c
 launch
 # Give the player's process a moment to come up, so the first sample has one to measure.
@@ -79,14 +82,15 @@ LOGCAT_LOOP=$!
 trap 'pkill -P $LOGCAT_LOOP 2>/dev/null; kill $LOGCAT_LOOP 2>/dev/null; pkill -P $LOGCAT_LOOP 2>/dev/null' EXIT
 trap 'exit 130' INT TERM
 
-echo "time,uptime_s,player_pid,pss_kb,java_kb,native_kb,graphics_kb,threads,fds,cpu_jiffies,memavail_kb,swapfree_kb,load1,hal_rss_kb,swcodec_rss_kb,renderer_kb,on_screen" \
+echo "time,uptime_s,player_pid,pss_kb,java_kb,native_kb,graphics_kb,threads,fds,cpu_jiffies,memavail_kb,swapfree_kb,load1,hal_rss_kb,swcodec_rss_kb,renderer_kb,on_screen,used_pss_kb,kernel_kb,zram_kb" \
     > "$OUT/samples.csv"
+echo "time,process,pss_kb" > "$OUT/processes.csv"
 
 missing=0
 while [ "$(date +%s)" -lt "$END" ]; do
     if ! $A shell true >/dev/null 2>&1; then
         reconnect
-        echo "$(date +%s),,,,,,,,,,,,,,,," >> "$OUT/samples.csv"
+        echo "$(date +%s),,,,,,,,,,,,,,,,,,," >> "$OUT/samples.csv"
         log "device unreachable"
         sleep "$INTERVAL"
         continue
@@ -97,6 +101,16 @@ while [ "$(date +%s)" -lt "$END" ]; do
     memavail=$(echo "$mem" | awk '/MemAvailable/{print $2}')
     swapfree=$(echo "$mem" | awk '/SwapFree/{print $2}')
     load=$($A shell cat /proc/loadavg | awk '{print $1}')
+    # Memory outside the player: what every process uses, what the kernel uses (video and
+    # graphics buffers among it), and the compressed swap. The biggest processes go to
+    # processes.csv, to show which grew when free memory falls.
+    now=$(date +%s)
+    sysmi=$($A shell dumpsys meminfo 2>/dev/null | tr -d '\r')
+    used_pss=$(echo "$sysmi" | awk '/Used RAM:/{gsub(/[,K(]/, ""); for (i = 1; i <= NF; i++) if ($(i + 1) == "used") {print $i; exit}}')
+    kernel=$(echo "$sysmi" | awk '/Used RAM:/{gsub(/[,K()]/, ""); for (i = 1; i <= NF; i++) if ($(i + 1) == "kernel") {print $i; exit}}')
+    zram=$(echo "$sysmi" | awk '/ZRAM:/{gsub(/[,K]/, ""); print $2; exit}')
+    echo "$sysmi" | awk -v t="$now" '/Total PSS by process:/{on = 1; next} on && /^ *$/{exit}
+        on && n < 10 {gsub(/[,K:]/, "", $1); print t "," $2 "," $1; n++}' >> "$OUT/processes.csv"
     # The hardware codec service: Codec2 on newer devices, OMX on older ones, named per vendor.
     hal=$($A shell 'for p in $(pgrep -f "android.hardware.media.(c2|omx)"); do grep VmRSS /proc/$p/status; done' \
         2>/dev/null | awk '{s+=$2} END{if (NR) print s}')
@@ -135,7 +149,7 @@ while [ "$(date +%s)" -lt "$END" ]; do
     else
         pss= java= native= gfx= threads= fds= cpu=
     fi
-    echo "$(date +%s),$uptime,$pid,$pss,$java,$native,$gfx,$threads,$fds,$cpu,$memavail,$swapfree,$load,$hal,$sw,$renderer,$shown" \
+    echo "$(date +%s),$uptime,$pid,$pss,$java,$native,$gfx,$threads,$fds,$cpu,$memavail,$swapfree,$load,$hal,$sw,$renderer,$shown,$used_pss,$kernel,$zram" \
         >> "$OUT/samples.csv"
     sleep "$INTERVAL"
 done

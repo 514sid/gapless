@@ -343,6 +343,8 @@ def summarize(run):
         ("native_kb", "Native heap", "MB"), ("graphics_kb", "Graphics", "MB"),
         ("threads", "Threads", ""), ("fds", "Open files", ""),
         ("memavail_kb", "System free memory", "MB"), ("swapfree_kb", "Free swap", "MB"),
+        ("used_pss_kb", "Memory used by all processes", "MB"), ("kernel_kb", "Memory used by the kernel", "MB"),
+        ("zram_kb", "Compressed swap in RAM", "MB"),
         ("hal_rss_kb", "Hardware codec process", "MB"), ("swcodec_rss_kb", "Software codec process", "MB"),
         ("renderer_kb", "WebView renderer (RAM + swap)", "MB"),
         ("load1", "Load average", ""),
@@ -355,6 +357,23 @@ def summarize(run):
         trend = slope_per_hour([pt for pt in pts if pt[0] >= WARMUP_S])
         trend_s = "n/a" if trend is None else (f"{trend / div:+.2f} {unit}".strip() if unit else f"{trend:+.2f}")
         p(f"| {label} | {fmt(pts[0][1])} | {fmt(pts[-1][1])} | {fmt(max(v for _, v in pts))} | {trend_s} |")
+    # Which processes grew: each one's memory at its first and last sample among the biggest, after
+    # the warm-up. A process that left the list or died isn't counted.
+    procs_path = os.path.join(run, "processes.csv")
+    if os.path.exists(procs_path):
+        seen = defaultdict(list)
+        for r in csv.DictReader(open(procs_path)):
+            if int(r["time"]) - t0 >= WARMUP_S:
+                seen[r["process"]].append(int(r["pss_kb"]))
+        grew = sorted(((v[-1] - v[0], name, v[0], v[-1]) for name, v in seen.items() if len(v) > 1), reverse=True)
+        if grew:
+            p("")
+            p("Biggest processes, change after the first 10 minutes:")
+            p("")
+            p("| Process | First | Last | Change |")
+            p("| --- | --- | --- | --- |")
+            for change, name, first, last in grew[:5] + [g for g in grew[-2:] if g[0] < 0 and g not in grew[:5]]:
+                p(f"| `{name}` | {first / 1024:.0f} MB | {last / 1024:.0f} MB | {change / 1024:+.0f} MB |")
     cpu = [(int(r["time"]), int(r["cpu_jiffies"]), r["player_pid"]) for r in rows if r.get("cpu_jiffies")]
     usage = [(c1 - c0) / (t1 - t0_) for (t0_, c0, p0), (t1, c1, p1) in zip(cpu, cpu[1:]) if p0 == p1 and t1 > t0_]
     if usage:
