@@ -3,7 +3,7 @@
 # pass or fail report.
 #
 #   samples/check/check.sh quick     # about 6 minutes: does it play, on textures and on surfaces
-#   samples/check/check.sh normal    # about 30 minutes: adds sound, a cut a second, layers, layouts
+#   samples/check/check.sh normal    # about 30 minutes: adds sound, a cut a second, two players, layouts
 #
 # Builds and installs the sample app first (CHECK_SKIP_INSTALL=1 to use what's installed). Set
 # ANDROID_SERIAL to pick the device. Writes into check-<tier>-<date>/ in the current directory:
@@ -37,8 +37,8 @@ surface|5|soak|--ef volume 0 --ez surface true|
 sound|2|audio|--ef volume 1|
 fast-cuts|2|fast|--ef volume 0|
 fast-cuts-surface|2|fast|--ef volume 0 --ez surface true|
-layers|3|split_720p|--ef volume 0 --ei layers 2|
-layers-surface|4|mixed|--ef volume 0 --ez surface true --ei layers 2 --ei decoders 2|
+players|3|split_720p|--ef volume 0 --ei players 2|
+players-surface|4|mixed|--ef volume 0 --ez surface true --ei players 2 --ei decoders 2|
 layouts|2|split_720p|--ef volume 0 --ez layouts true|no-starts
 ' ;;
 *) echo "usage: $0 quick|normal"; exit 2 ;;

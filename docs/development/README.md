@@ -3,7 +3,7 @@
 These pages are for people, and AI agents, working on the library itself. If you're building a signage app on top of it, read [docs/signage](../signage/README.md) instead.
 
 - [Principles](principles.md): what belongs in the library and what doesn't, and how to keep it that way.
-- [How it's built](architecture.md): the controller, the layers, and the video, image and web engines, with the threads they run on.
+- [How it's built](architecture.md): the controller and player, the shared decoders, and the video, image and web engines, with the threads they run on.
 - [Testing a change](testing.md): unit tests, the device scenarios, soaks and screen recordings, and which to run when.
 - [Making a change](changes.md): what to update alongside the code, from public API to docs, and how releases go out.
 - [Experiments](experiments.md): what has been tried, what was measured, and what went in or was dropped. Check it before trying an idea, and add to it when an experiment ends.

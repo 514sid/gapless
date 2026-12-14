@@ -31,20 +31,20 @@ adb shell am start -S -n io.screenly.labs.gapless.sample/.MainActivity --es play
 - `--ez clock true` shows the device clock overlay.
 - `--es ids a,b,c` plays just those assets, in that order, instead of a playlist.
 - An id that is a URL, such as `--es ids rtsp://camera/live,h264_1080p30`, plays that address as a video for 20 seconds, or for `--ei urlMs` milliseconds. `--ez rtspTcp true` asks for those streams over TCP (`GaplessRtspTransport.Tcp`).
-- `--ei rotation 90` rotates the player clockwise (`90`, `180` or `270`), for a screen mounted on its side. With two layers they still sit side by side as the viewer sees them.
+- `--ei rotation 90` rotates the player clockwise (`90`, `180` or `270`), for a screen mounted on its side. With two players they still sit side by side as the viewer sees them.
 - `--ez fallback true` turns on `GaplessVideoConfig.enableDecoderFallback` (off by default), so a decoder that can't open falls back to a software one instead of failing.
 - `native_clock` is a clock drawn in Compose, shown as a `GaplessAsset.Content`. Name it in `--es ids` like a sample, for example `--es ids h264_1080p30,native_clock,image_1920x1080_jpg`. It plays for 10 seconds.
-- `--es audio music` loops the two sample tracks, `audio_track_a` and `audio_track_b`, on a background audio channel beside whatever plays on screen, and logs each track's events and tags under `SampleMusic`. `--ef audio_volume` sets the channel's volume (default 1). The tracks are 15-second MP3s with ID3 tags and cover art; they aren't in `samples.json` because they aren't assets of a layer.
+- `--es audio music` loops the two sample tracks, `audio_track_a` and `audio_track_b`, on a background audio channel beside whatever plays on screen, and logs each track's events and tags under `SampleMusic`. `--ef audio_volume` sets the channel's volume (default 1). The tracks are 15-second MP3s with ID3 tags and cover art; they aren't in `samples.json` because they aren't assets of a player.
 - `--es input <id>` adds the TV input with that id as an item named `input`, which plays for 10 seconds wherever `--es ids` names it. `--es input hdmi` picks the first HDMI port with something plugged in. For example `--es input hdmi --es ids h264_1080p30,input,image_1920x1080_jpg`.
-- `--ez layouts true` switches between six whole-screen layouts every 3 seconds (`--ei holdMs 5000` to change that; the clips are 6 seconds long, and one that has ended holds its last frame) with `play(list)`: two halves, the same clip carried on full screen with a page in a strip over it, one clip alone, a wide and a narrow area, a clip with `web_lower_third` over all of it, and a clip beside `native_clock` in a side panel.
+- `--ez layouts true` switches between six whole-screen layouts every 3 seconds (`--ei holdMs 5000` to change that; the clips are 6 seconds long, and one that has ended holds its last frame) on two players stacked full screen, changed together the way [changing the whole layout](../docs/reference/players.md#changing-the-whole-layout) describes: two halves, the same clip carried on full screen with a page in a strip over it, one clip alone, a wide and a narrow area, a clip with `web_lower_third` over all of it, and a clip beside `native_clock` in a side panel.
 - `--ez surface true` draws video on SurfaceViews (`GaplessVideoConfig.surfaceView`). It has no effect with `--ei rotation`. While a video plays, the top right corner says which view it is drawn on, `SurfaceView` or `TextureView`.
 - `--ei configChangeMs N` changes the video config every N ms while playing, in turn a setting that applies to the running players (`stallTimeoutMs`) and one that needs new ones (`minBufferMs`), each logged as `Config change`.
 - `--ez trigger true` cuts to the next asset at set points through each one (1.5, 3.2, 4.7, 2.3, 5.7 and 3.9 s in turn), as a button or sensor would, instead of at the end of its slot.
 - `--ez resume true` saves the asset on screen and a video's position every 2 seconds (`GaplessController.videoPosition`), and after the app is killed or the device restarts, carries on from there with `GaplessAsset.Video.startPositionMs`.
 - `--ez reuse true` sets `reuseDecoder`: a file that follows a file plays on the same decoder, queued behind it in the same player, with no second decoder running.
-- `--ei largeDecoders N` sets `maxLargeVideoDecoders`, how many decoders clips above 1080p may hold at once; `0` lifts the limit, so 4K clips are staged on a second decoder.
-- `--ez rejectOverLimit true` with `--ei decoders N` refuses a video that would need a decoder past N instead of playing it over the limit.
-- `--ei layers 2` plays two schedules on one player, each in its own layer and its own half of the screen. The right one plays the same list shifted by one clip and is muted; `--es playlist2 <name>` or `--es ids2 a,b,c` give it its own list and `--ef volume2 1` unmutes it. Each layer holds two decoders, so two layers need four. On a TV with two hardware decoders, each layer then switches to hard cuts, or with `--ez fallback true` the rest decode in software, which is why `split_720p` exists. `--ei decoders 2` sets `maxVideoDecoders`, so the layers share that many instead. `--es kinds2 image,web` limits what the right layer plays; anything else in its list is refused and skipped.
+- `--ei decoders N` sets `maxVideoDecoders` on the `GaplessDecoders` every player on the screen shares: how many video decoders they may hold between them. Without it each player uses up to two. `--ei decoders 1` gives hard cuts throughout.
+- `--ei largeDecoders N` sets `maxLargeVideoDecoders` on the same `GaplessDecoders`, how many decoders clips above 1080p may hold at once; `0` lifts the limit, so 4K clips are staged on a second decoder.
+- `--ei players 2` plays two schedules side by side, each on its own player with its own controller. The right one plays the same list shifted by one clip and is muted; `--es playlist2 <name>` or `--es ids2 a,b,c` give it its own list and `--ef volume2 1` unmutes it. Each player holds two decoders, so two players need four. On a TV with two hardware decoders, each player then switches to hard cuts, or with `--ez fallback true` the rest decode in software, which is why `split_720p` exists. `--ei decoders 2` makes the players share that many instead.
 - `--ez uhd false` leaves out videos larger than 1920x1080 (the two 4K clips), for devices that only decode Full HD. `--ez uhd true` keeps them. Without the extra, the app keeps them only if the display has a mode above 1920x1080. Images and broken assets are never left out, so `broken_hevc_4320p` still tests a clip the decoder can't take.
 - `--es fit cover` frames every video and image with that fit (`contain`, `cover`, `stretch` or `original`), and `--es background 202020` colours the bars around them. Assets in `samples.json` can set their own `fit` and `background` too.
 - `--es server http://host:port/` fetches every bundled sample from an HTTP server serving the samples folder, instead of from the APK, and `--es header "'Name: value'"` sends that header with every asset's requests (the inner quotes keep the device shell from splitting it). With the server on the computer, `adb reverse tcp:8000 tcp:8000` lets the device reach it as `http://127.0.0.1:8000/`. The `network` playlist has one of each kind of request.
@@ -66,7 +66,7 @@ With no extra, the app plays `mixed`. The playlist in use, and whether 4K is on,
 | `network` | An HLS stream, an image, a page and an MP4: with `--es server` and `--es header`, one of each kind of request |
 | `viewport` | A page that prints the size it was laid out at, first at the player's own size, then laid out at 1920x1080 and scaled to fit |
 | `animated` | Looping GIF, the same GIF played 3 times, animated WebP and SVG, with a clip and a still between them |
-| `split_720p` | H.264, HEVC and VP9 at 720p, for two layers side by side (`--ei layers 2`) |
+| `split_720p` | H.264, HEVC and VP9 at 720p, for two players side by side (`--ei players 2`) |
 | `soak` | A two-minute loop of every working codec, frame rate and image type, the web page, short clips back to back and three broken assets, for long runs |
 | `websites` | 16 real websites, 15 seconds each, with a video or image between them (needs a network) |
 | `websites_only` | The same websites back to back |
@@ -111,7 +111,7 @@ The animations, `image_animated_gif` and `image_animated_webp`, are 640x360 and 
 
 `web_timer` is a local page with a running timer, a frame strip and a sweeping bar, driven by `requestAnimationFrame`.
 
-`web_lower_third` is a lower third and a clock with nothing behind them, played with a transparent `background`, to lay over video in a lower layer. On its own it shows black, the player's background.
+`web_lower_third` is a lower third and a clock with nothing behind them, played with a transparent `background`, to lay over video in a player beneath it. On its own it shows black, the player's background.
 
 More local pages test page scripts and readiness (the `web_scripts` playlist) and page sizes (the `viewport` playlist):
 
@@ -123,7 +123,7 @@ More local pages test page scripts and readiness (the `web_scripts` playlist) an
 | `web_sound_muted` | The same page with `muted = true`: the count runs and nothing is heard. |
 | `web_ready_never` | Never calls `gapless.ready()`, so it is shown only when `play()` stops waiting. |
 | `web_viewport_check` | Prints the size it was laid out at, in CSS pixels, and draws a red frame at 1920x1080 with marks at 960, 1280 and 1920. At the player's own size the frame runs off the screen. |
-| `web_viewport_1920` | The same page with `width` 1920 and `height` 1080: it lays out at 1920x1080, the red frame sits on the player's edges and the 1920 mark reaches the right edge. Try it with `--es fit` and `--ei layers 2`. |
+| `web_viewport_1920` | The same page with `width` 1920 and `height` 1080: it lays out at 1920x1080, the red frame sits on the player's edges and the 1920 mark reaches the right edge. Try it with `--es fit` and `--ei players 2`. |
 
 The other `web_*` entries are live websites, loaded over the network: news front pages with ads and consent banners (BBC, the Guardian, CNN, AccuWeather), WebGL (Windy, three.js), maps (OpenStreetMap, Google Maps), a Grafana dashboard, a live clock (time.is), GitHub, Reddit, Amazon, light pages (Wikipedia, Hacker News) and an embedded YouTube video, which needs a video decoder next to ExoPlayer's. They change without notice, so they test how the player copes, not exact output. The BBC, Guardian, CNN and AccuWeather pages have a script that hides their cookie consent banners, and Wikipedia is shown only once fully loaded (`gapless.ready()` on `load`) and scrolls slowly. On a TV with about 1 GB of RAM, heavy sites take 200 to 300 MB in the WebView renderer, run the device out of memory within half an hour, and hold video frames for about half a second around each cut while they load.
 
@@ -174,9 +174,9 @@ Every slot is logged with how late its asset appeared against the shared schedul
 
 The clock sync and the schedule are the sample app's own code, an example of what a host can build. Videos are played with their slot's start time through the library's experimental `play(asset, startAtMs)`, which keeps each clip on the shared schedule while it plays: a late start catches up, and drift between the devices' clocks is corrected. See "Synced playback (experimental)" in the main README.
 
-Synced mode also takes `--ez surface true`, `--ei decoders N`, `--ez rejectOverLimit true` and `--ei layers 2`, given to every device. With two layers the playlist plays in the left half, and again in the right half one asset ahead and muted (`--ef volume2 1` unmutes it), each layer on the shared schedule. The second layer's slots are logged with `layer=1` in front, which `compare.py` would mix up with the first layer's, so split the log first: `grep -v "layer=1 slot"` for the first layer and `grep "layer=1 slot"` for the second.
+Synced mode also takes `--ez surface true`, `--ei decoders N` and `--ei players 2`, given to every device. With two players the playlist plays in the left half, and again on a second player in the right half one asset ahead and muted (`--ef volume2 1` unmutes it), both on the shared schedule. The second player's slots are logged with `player=1` in front, which `compare.py` would mix up with the first player's, so split the log first: `grep -v "player=1 slot"` for the first player and `grep "player=1 slot"` for the second.
 
-Four more extras are for testing it. `--ez anchor false` plays the videos without start times, for comparison. `--ei lateMs 150` makes a device cut that much after each slot starts, to see it catch up. `--ez layoutSync true`, with `--ei layers 2`, changes both layers in one timed layout cut (`play(list, startAtMs)`) instead of running a schedule per layer. `--ez wall true` plays only the playlist's first video, looping on a timeline (`GaplessTimeline`) that starts with the session, like a video wall: a device started later joins mid-loop. To measure how far apart the pictures are during clips, not only at the cuts, turn on the library's timeline log on each device before starting:
+Three more extras are for testing it. `--ez anchor false` plays the videos without start times, for comparison. `--ei lateMs 150` makes a device cut that much after each slot starts, to see it catch up. `--ez wall true` plays only the playlist's first video, looping on a timeline (`GaplessTimeline`) that starts with the session, like a video wall: a device started later joins mid-loop. To measure how far apart the pictures are during clips, not only at the cuts, turn on the library's timeline log on each device before starting:
 
 ```sh
 adb -s <device> shell setprop log.tag.GaplessTimeline DEBUG
@@ -210,17 +210,17 @@ The summary covers:
 - how the app was launched, so two runs can be told apart
 - reboots, restarts, crashes, ANRs and low-memory kills
 - starts and errors per asset, flagging errors on working assets
-- what the video engine had to do: switches to hard cuts, decoders lost or taken by another layer, stalls, the errors it retried, clips played over the decoder limit or refused by it, and on MediaTek TVs how often the hardware video plane opened and closed
+- what the video engine had to do: switches to hard cuts, decoders lost or taken by another player, stalls, the errors it retried, clips played over the decoder limit or refused by it, and on MediaTek TVs how often the hardware video plane opened and closed
 - the hold at each video cut
 - the first, last, highest and hourly trend of every resource
 
 Set `ANDROID_SERIAL` to pick the device and `SOAK_PLAYLIST` to play another playlist, for example `SOAK_PLAYLIST=websites`. `SOAK_EXTRAS` holds the launch extras and picks the mode under test. It replaces the default `--ef volume 0`, so repeat that if the run should stay muted:
 
 ```sh
-SOAK_EXTRAS="--ef volume 0 --ez surface true --ei layers 2 --ei decoders 2" samples/soak/soak.sh 8
+SOAK_EXTRAS="--ef volume 0 --ez surface true --ei players 2 --ei decoders 2" samples/soak/soak.sh 8
 ```
 
-With two layers the counts add both layers up, and the hold at a cut is measured inside each layer. The script grants the app permission to draw over other apps, so its watchdog can reopen the player after a kill. The computer has to stay on and on the device's network for the whole run.
+With two players the counts add both players up, and the hold at a cut is measured inside each player. The script grants the app permission to draw over other apps, so its watchdog can reopen the player after a kill. The computer has to stay on and on the device's network for the whole run.
 
 ## Checking a device
 
@@ -231,7 +231,7 @@ samples/check/check.sh quick     # about 6 minutes
 samples/check/check.sh normal    # about 30 minutes
 ```
 
-The quick check plays the `soak` playlist on TextureViews and then on SurfaceViews. The normal check runs both for longer and adds sound, one-second clips back to back, two layers, two layers on SurfaceViews sharing two decoders, and layout changes. Each scenario is a short run of `soak/soak.sh`, so its folder holds the same `summary.md` and `logcat.txt`, and the report names the playlist and extras to run it again for longer.
+The quick check plays the `soak` playlist on TextureViews and then on SurfaceViews. The normal check runs both for longer and adds sound, one-second clips back to back, two players, two players on SurfaceViews sharing two decoders, and layout changes. Each scenario is a short run of `soak/soak.sh`, so its folder holds the same `summary.md` and `logcat.txt`, and the report names the playlist and extras to run it again for longer.
 
 A scenario fails on a crash, an ANR, the app killed or restarted, an error on a working asset, a stalled clip, or nothing playing. It gets a warning for what a device may not manage: hard cuts, cuts more than half a second late, clips over the decoder limit. The logs don't show what the picture looked like, so a pass still wants a person watching a few cuts, or a recording:
 
@@ -241,7 +241,7 @@ samples/check/record.sh 30
 
 That records the screen for 30 seconds, writes a strip of twelve frames around each cut and lists any green or black frames (it needs `ffmpeg`). Recording loads the device, and one short of memory may kill the app while it runs.
 
-For two devices playing in step, `check/sync.sh` starts both, collects their logs and runs `sync/compare.py`, the second layer included:
+For two devices playing in step, `check/sync.sh` starts both, collects their logs and runs `sync/compare.py`, the second player included:
 
 ```sh
 samples/check/sync.sh <leader serial> <follower serial> 90 --es playlist mixed --ef volume 0

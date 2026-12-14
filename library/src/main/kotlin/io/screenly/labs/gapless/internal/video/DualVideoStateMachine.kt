@@ -45,11 +45,11 @@ import kotlin.math.abs
  *
  * - [VideoSurfaces]: where the slots draw, and on a shared SurfaceView who has it.
  * - [StartWatch]: when the clip that was played really starts moving.
- * - [DecoderLeases]: the decoders the slots hold from the budget the layers share.
+ * - [DecoderLeases]: the decoders the slots hold from the budget the players share.
  * - [RetrySchedule]: counting and delaying retries.
  * - [StallWatchdog]: a playing clip that stops advancing.
  * - [HardCutSwitch]: whether the device can run two decoders at once.
- * - [LargeVideoGuard]: how many decoders the layers hold at once for clips above 1080p.
+ * - [LargeVideoGuard]: how many decoders the players hold at once for clips above 1080p.
  * - [TimelineSync]: keeping a clip on a timeline of the host's clock.
  *
  * Failures are handled per slot before anything is reported:
@@ -70,14 +70,14 @@ import kotlin.math.abs
 internal class DualVideoStateMachine(
     private val context: Context,
     private var config: GaplessVideoConfig = GaplessVideoConfig(),
-    /** The decoders this engine shares with the other zones on screen; null to use its own two. */
+    /** The decoders this engine shares with other players; null to use its own two. */
     decoderBudget: DecoderBudget? = null,
     /** Draw on SurfaceViews, not TextureViews. See [GaplessVideoConfig.surfaceView]. */
     surfaceView: Boolean = false,
-    /** Limits decoders for clips above 1080p across the layers; null for no limit. */
+    /** Limits decoders for clips above 1080p across the players sharing it; null for no limit. */
     private val largeGuard: LargeVideoGuard? = null,
     /** Where to report frames, cuts and decoders, for measuring playback; null for nowhere. */
-    private val diagnostics: LayerProbe? = null,
+    private val diagnostics: VideoProbe? = null,
     /**
      * Creates each slot's player; tests substitute a scripted one. The last argument gives the
      * headers to send with every request the player makes, read as each request is opened, and
@@ -167,7 +167,7 @@ internal class DualVideoStateMachine(
     /** The slot's clip plays without its audio, which the player couldn't read; see [isUnreadableStreamAudio]. */
     private val audioDropped = BooleanArray(2)
 
-    /** The slot's clip has sound and no video track; the layer shows its background while it plays. */
+    /** The slot's clip has sound and no video track; the player shows its background while it plays. */
     private val soundOnly = BooleanArray(2)
 
     /** The slot's staged clip was found waiting on a source that sends nothing; logged once. */
@@ -198,12 +198,11 @@ internal class DualVideoStateMachine(
     private val leases = DecoderLeases(
         budget = decoderBudget,
         onRevoked = ::onDecoderRevoked,
-        onOverLimit = { slot -> items[slot]?.let { onOverLimitCallback?.invoke(it.playbackId) } },
     )
 
     private val retries = RetrySchedule(slots, handler, ::retry)
 
-    private val hardCuts = HardCutSwitch(always = config.hardCuts)
+    private val hardCuts = HardCutSwitch()
 
     /** Tracks the current clip's progress: refills its retry budget, and catches stalls. */
     private val watchdog = StallWatchdog(
@@ -245,7 +244,7 @@ internal class DualVideoStateMachine(
         }
     }
 
-    // --- What the layer sees ---
+    // --- What the player draws ---
 
     var renderState by mutableStateOf(
         DualVideoPlayerState(
@@ -269,9 +268,6 @@ internal class DualVideoStateMachine(
 
     /** The clip on screen reached its end. Reported once per play. */
     var onCompletedCallback: ((playbackId: UUID) -> Unit)? = null
-
-    /** The clip with [playbackId] was given a decoder beyond the shared budget. */
-    var onOverLimitCallback: ((playbackId: UUID) -> Unit)? = null
 
     /** A clip is being retried after a fault; see [GaplessEvent.Recovered]. */
     var onRecoveredCallback: ((playbackId: UUID, cause: GaplessEvent.Recovered.Cause, attempt: Int, otherDecoderOpen: Boolean, message: String) -> Unit)? = null
@@ -307,7 +303,6 @@ internal class DualVideoStateMachine(
      */
     fun updateConfig(config: GaplessVideoConfig) {
         this.config = config
-        hardCuts.setAlways(config.hardCuts)
         watchdog.timeoutMs = config.stallTimeoutMs
     }
 
@@ -443,7 +438,7 @@ internal class DualVideoStateMachine(
         val frozen = isFrozen(slot)
         if (!frozen) {
             // A clip of no declared size keeps the slot's layout until the decoder reports its
-            // size: the slot is hidden until its cut, and clearing the size would lay the layer
+            // size: the slot is hidden until its cut, and clearing the size would lay the player
             // out twice while the clip on screen plays, costing a slow TV frames of it. Only a
             // slot that holds no layout of a clip's waits without one.
             if (item.sizeHint != null || !surfaces.drawnByApp) setSize(slot, item.sizeHint)
@@ -487,7 +482,7 @@ internal class DualVideoStateMachine(
             // outgoing clip has let go of its own.
             hardCutReason[slot] = when {
                 heldBack -> "another clip above 1080p holds a decoder"
-                hardCuts.on -> "hard cuts are on"
+                hardCuts.on -> "a second decoder failed to open on this device"
                 else -> "decoder limit"
             }
             sizing[slot] = heldBack && large[slot] == null
@@ -509,7 +504,7 @@ internal class DualVideoStateMachine(
 
     /**
      * Parks the staged clip if it is above 1080p and the guard has no room for its decoder: a
-     * large clip took a decoder since it was staged, here or in another layer.
+     * large clip took a decoder since it was staged, here or in another player.
      */
     private fun holdBackLarge() {
         val guard = largeGuard ?: return
@@ -568,18 +563,18 @@ internal class DualVideoStateMachine(
         openAhead(slot)
     }
 
-    /** Another layer's clip on screen needed the decoder [slot]'s staged clip was holding. */
+    /** Another player's clip on screen needed the decoder [slot]'s staged clip was holding. */
     private fun onDecoderRevoked(slot: Int) {
         if (items[slot] == null) return
-        Log.w(VIDEO_TAG, "Slot $slot (${items[slot]?.assetId}): decoder given to another zone; its cut will be a hard cut")
-        park(slot, "decoder given to another layer")
+        Log.w(VIDEO_TAG, "Slot $slot (${items[slot]?.assetId}): decoder given to another player; its cut will be a hard cut")
+        park(slot, "decoder given to another player")
     }
 
     // --- Cutting to a clip ---
 
     fun play(item: PlaybackItem.Video) {
         if (playedOnto?.playbackId == item.playbackId && !retired) {
-            diagnostics?.cut(item.playbackId, LayerProbe.Cut.Queued)
+            diagnostics?.cut(item.playbackId, VideoProbe.Cut.Queued)
             playedOnto = null
             expectQueuedStart(currentSlot, item)
             return
@@ -595,7 +590,7 @@ internal class DualVideoStateMachine(
         unqueue()
         val target = inactiveSlot
         val old = currentSlot
-        // Whether a clip of this engine is what the layer shows now, to be cut away from.
+        // Whether a clip of this engine is what the player shows now, to be cut away from.
         val replacesClip = items[old] != null && !retired
         retired = false
 
@@ -635,7 +630,7 @@ internal class DualVideoStateMachine(
             return
         }
 
-        diagnostics?.cut(item.playbackId, LayerProbe.Cut.Seamless)
+        diagnostics?.cut(item.playbackId, VideoProbe.Cut.Seamless)
         // The staged clip's decoder can't be taken any more. A clip with no video holds none.
         if (!soundOnly[target]) leases.acquire(target, playing = true)
         pendingFlip = -1
@@ -681,7 +676,7 @@ internal class DualVideoStateMachine(
         val p = players[slot]
         queuedPlayed = true
         val remaining = if (p.duration == C.TIME_UNSET) Long.MAX_VALUE else p.duration - p.currentPosition
-        queued?.let { diagnostics?.cut(it.playbackId, if (remaining <= QUEUE_WAIT_MS) LayerProbe.Cut.Queued else LayerProbe.Cut.Seek) }
+        queued?.let { diagnostics?.cut(it.playbackId, if (remaining <= QUEUE_WAIT_MS) VideoProbe.Cut.Queued else VideoProbe.Cut.Seek) }
         if (remaining <= QUEUE_WAIT_MS) {
             p.playWhenReady = true
             return
@@ -740,14 +735,14 @@ internal class DualVideoStateMachine(
      * Frees the outgoing clip's decoder, then opens the incoming one. The outgoing slot stays on
      * screen, frozen on its last frame, until the new clip draws; see [onFirstFrame].
      *
-     * Without [replacesClip] the layer was showing an image, a page or nothing, and there is no
+     * Without [replacesClip] the player was showing an image, a page or nothing, and there is no
      * frame to hold. A shared SurfaceView is then laid out for the incoming clip at once: it comes
      * into view with this cut, and the outgoing slot's layout is that of a clip long gone.
      */
     private fun hardCut(from: Int, to: Int, item: PlaybackItem.Video, replacesClip: Boolean) {
         // One line per hard cut, read by samples/soak/report.py.
         Log.i(VIDEO_TAG, "Slot $to (${item.assetId}): hard cut: ${hardCutReason[to] ?: "unknown"}")
-        diagnostics?.cut(item.playbackId, LayerProbe.Cut.Hard, hardCutReason[to] ?: "unknown")
+        diagnostics?.cut(item.playbackId, VideoProbe.Cut.Hard, hardCutReason[to] ?: "unknown")
         hardCutReason[to] = null
         deferred[to] = false
         sizing[to] = false
@@ -908,6 +903,12 @@ internal class DualVideoStateMachine(
             onLiveStreamEnded(slot)
             return
         }
+        // A clip that played through without a single frame on screen, its decoder outputting
+        // nowhere, failed: Completed would tell the app it was shown.
+        if (!soundOnly[slot] && lastFrameAt[slot].get() == 0L) {
+            fail(slot, "The video played to its end without showing a frame")
+            return
+        }
         completedId = item.playbackId
         onCompletedCallback?.invoke(item.playbackId)
     }
@@ -945,7 +946,7 @@ internal class DualVideoStateMachine(
      *
      * On a shared SurfaceView the layout is always kept. The view is laid out for the active slot,
      * and may still be on screen with that slot's last frame while what replaced the video is
-     * drawn. Laid out afresh it would fill the layer and cover the layers under it. The next clip
+     * drawn. Laid out afresh it would fill the player and cover what is under it. The next clip
      * brings its own layout.
      */
     private fun clearSlot(slot: Int, keepFrame: Boolean) {
@@ -994,7 +995,7 @@ internal class DualVideoStateMachine(
     private fun releaseSlot(slot: Int) {
         if (!surfaces.shared) {
             // Its view is hidden now, and keeps its layout until a clip is staged in it. Clearing
-            // it here would lay the layer out again at the moment the new clip starts.
+            // it here would lay the player out again at the moment the new clip starts.
             clearSlot(slot, keepFrame = true)
             return
         }
@@ -1024,7 +1025,7 @@ internal class DualVideoStateMachine(
     }
 
     /**
-     * Video is no longer what the layer shows: an image or a page took over. Like [clear], but on
+     * Video is no longer what the player shows: an image or a page took over. Like [clear], but on
      * SurfaceViews the picture stays until what replaced it has been drawn. See [releaseSlot].
      */
     fun retire() {
@@ -1248,7 +1249,7 @@ internal class DualVideoStateMachine(
     /**
      * [slot]'s clip turned out to have sound and no video track, such as an MP3. It plays like any
      * clip, but holds no video decoder, is ready once its player is, and shows the asset's
-     * background on the layer while it plays. Whether to give the library such files is the app's
+     * background in the player while it plays. Whether to give the library such files is the app's
      * choice.
      */
     private fun onSoundOnly(slot: Int) {
@@ -1261,7 +1262,7 @@ internal class DualVideoStateMachine(
             load(slot, item)
             return
         }
-        Log.i(VIDEO_TAG, "Slot $slot (${item.assetId}): sound only; the layer shows its background while it plays")
+        Log.i(VIDEO_TAG, "Slot $slot (${item.assetId}): sound only; the player shows its background while it plays")
         soundOnly[slot] = true
         starts.soundOnly(slot)
         large[slot] = false
@@ -1392,7 +1393,7 @@ internal class DualVideoStateMachine(
         fail(slot, message)
     }
 
-    // --- Slot state the layer draws from ---
+    // --- Slot state the player draws from ---
 
     /**
      * True while a hard cut keeps [slot] on screen, frozen on the outgoing clip's last frame. The
@@ -1403,7 +1404,7 @@ internal class DualVideoStateMachine(
 
     private fun ready(slot: Int) = if (slot == 0) readyA else readyB
 
-    /** Tells the layer which view shows each slot. */
+    /** Tells the player which view shows each slot. */
     private fun syncViews() {
         val a = surfaces.shownOn(0)
         val b = surfaces.shownOn(1)

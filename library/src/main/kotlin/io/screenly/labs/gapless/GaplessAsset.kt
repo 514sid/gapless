@@ -13,15 +13,14 @@ import androidx.compose.runtime.Composable
  * - [uri]: a local file path, `content://` URI, or remote URL.
  * - [fit]: how content whose shape differs from the player's is fitted to it.
  * - [backgroundColor]: the colour of the bars around content that doesn't fill the player. Fully
- *   transparent makes the asset see-through, so layers below show where it draws nothing; a web
+ *   transparent makes the asset see-through, so what is behind the player shows where it draws nothing; a web
  *   page then has no white behind it either.
  * - [requestHeaders]: HTTP headers sent with the asset's requests.
  * - [revision]: bumped by the app to make an asset that is otherwise unchanged count as new.
  *
  * Two assets are the same when they are equal in every field, [revision] included, except a
- * [Content]'s composable. [GaplessController.play] with a list keeps an asset that is the same as
- * the one on screen in its layer, and [GaplessController.play] cuts to a staged asset only if it
- * is the same as the one played.
+ * [Content]'s composable. [GaplessController.play] cuts to a staged asset only if it is the same
+ * as the one played.
  */
 public sealed interface GaplessAsset {
     /** Unique identifier for this asset. */
@@ -58,16 +57,6 @@ public sealed interface GaplessAsset {
     public val placement: GaplessPlacement
 
     /**
-     * Which layer of the player the asset plays in. Each layer shows one asset at a time and has
-     * its own next asset: [GaplessController.play] replaces what is in the asset's layer and leaves
-     * the other layers playing. Higher layers are drawn over lower ones. The default is 0.
-     *
-     * To show a video with a ticker under it, play the videos in layer 0 with a placement that
-     * leaves the bottom free, and the ticker in layer 1 with a placement at the bottom.
-     */
-    public val layer: Int
-
-    /**
      * Bumped by the app to make an asset count as new when nothing else about it changed: a file
      * replaced on the server under the same address, or a page to load afresh. [GaplessController.play]
      * with a list then loads it again and cuts to it instead of keeping the one on screen. Defaults
@@ -77,7 +66,7 @@ public sealed interface GaplessAsset {
 
     /**
      * A video file or stream, played by ExoPlayer. A file with sound and no video track, such as
-     * an MP3, plays too: the layer shows [backgroundColor] while it does, and it holds no video
+     * an MP3, plays too: the player shows [backgroundColor] while it does, and it holds no video
      * decoder. Whether to give the library such files is the app's choice.
      *
      * @property mimeType The video's MIME type, such as `video/mp4` or `application/x-mpegURL`.
@@ -121,7 +110,6 @@ public sealed interface GaplessAsset {
         override val backgroundColor: Int = BLACK,
         override val requestHeaders: Map<String, String> = emptyMap(),
         override val placement: GaplessPlacement = GaplessPlacement.Full,
-        override val layer: Int = 0,
         val rtspTransport: GaplessRtspTransport = GaplessRtspTransport.Udp,
         override val revision: Int = 0,
         val timeline: GaplessTimeline? = null,
@@ -147,7 +135,6 @@ public sealed interface GaplessAsset {
         override val backgroundColor: Int = BLACK,
         override val requestHeaders: Map<String, String> = emptyMap(),
         override val placement: GaplessPlacement = GaplessPlacement.Full,
-        override val layer: Int = 0,
         override val revision: Int = 0,
     ) : GaplessAsset
 
@@ -198,7 +185,6 @@ public sealed interface GaplessAsset {
         override val backgroundColor: Int = BLACK,
         override val requestHeaders: Map<String, String> = emptyMap(),
         override val placement: GaplessPlacement = GaplessPlacement.Full,
-        override val layer: Int = 0,
         override val revision: Int = 0,
     ) : GaplessAsset
 
@@ -208,11 +194,11 @@ public sealed interface GaplessAsset {
      * boxes don't. List them with [android.media.tv.TvInputManager.getTvInputList]; only
      * passthrough inputs such as HDMI and composite can be shown, not tuner channels.
      *
-     * An input can't be staged ahead of its cut: tuning one takes the TV's video path. The layer
+     * An input can't be staged ahead of its cut: tuning one takes the TV's video path. The player
      * keeps showing what it showed until the input's picture arrives, usually within a second,
      * and [GaplessEvent.Started] comes then. An input that shows no picture within 10 seconds, or
      * loses it later, is reported with [GaplessEvent.Error]. Like a video on a SurfaceView, an
-     * input is drawn beneath every other layer, it can't be shown in a rotated player, and only
+     * input is drawn beneath every view in the window, it can't be shown in a rotated player, and only
      * one can be shown at a time. Playing the same input again keeps it tuned.
      *
      * @property inputId The input's id, from [android.media.tv.TvInputInfo.getId]. It is also the
@@ -226,7 +212,6 @@ public sealed interface GaplessAsset {
         override val fit: GaplessFit = GaplessFit.Contain,
         override val backgroundColor: Int = BLACK,
         override val placement: GaplessPlacement = GaplessPlacement.Full,
-        override val layer: Int = 0,
         override val revision: Int = 0,
     ) : GaplessAsset {
         override val uri: String get() = inputId
@@ -237,17 +222,16 @@ public sealed interface GaplessAsset {
 
     /**
      * The app's own Compose UI shown as an asset: a clock, a queue panel, a menu board, the song
-     * now playing. It is cut to, placed and layered like any other asset, and it costs far less
+     * now playing. It is cut to and placed like any other asset, and it costs far less
      * than a web page: no WebView, no page load. The app keeps what it shows current itself.
      *
-     * The next content is composed out of sight in the layer's second slot when it is staged, so
+     * The next content is composed out of sight in the player's second slot when it is staged, so
      * the cut to it is seamless, and [GaplessEvent.Started] comes once it has been drawn. It fills
      * its [placement] on [backgroundColor]; [fit] has no effect.
      *
-     * Two `Content` assets with the same [id], [revision], [backgroundColor], [placement] and
-     * [layer] are the same, whatever their [content]: playing the layer again with
-     * [GaplessController.play] keeps the one on screen, composable and all. Bump [revision] to
-     * replace it with a new one.
+     * Two `Content` assets with the same [id], [revision], [backgroundColor] and [placement] are
+     * the same, whatever their [content], so a staged one is cut to by [GaplessController.play]
+     * with a new composable too. Bump [revision] to count it as new.
      *
      * @property content What to show. It fills the asset's placement.
      */
@@ -256,7 +240,6 @@ public sealed interface GaplessAsset {
         val content: @Composable () -> Unit,
         override val backgroundColor: Int = BLACK,
         override val placement: GaplessPlacement = GaplessPlacement.Full,
-        override val layer: Int = 0,
         override val revision: Int = 0,
     ) : GaplessAsset {
         /** App content has no address: this is `content:` and the [id]. */
@@ -269,8 +252,8 @@ public sealed interface GaplessAsset {
         override val requestHeaders: Map<String, String> get() = emptyMap()
     }
 
-    /** Which asset type plays a MIME type, or which a layer allows; see [GaplessAsset.kindOf]. */
-    public enum class Kind { Video, Image, Web, Input, Content }
+    /** Which asset type plays a MIME type; see [GaplessAsset.kindOf]. */
+    public enum class Kind { Video, Image, Web }
 
     public companion object {
         private const val BLACK = 0xFF000000.toInt()

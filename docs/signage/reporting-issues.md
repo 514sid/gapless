@@ -7,7 +7,7 @@ Most playback problems depend on the device: its decoders, its memory, its displ
 1. **The device report.** Run `samples/check/device-report.sh` (below) and attach the archive. It has the device's model, chip and Android version, its memory, display modes, video decoders and what each declares, the WebView version, your app's version and memory, and the logs.
 2. **The library version** you build with, and whether the problem is new since an upgrade.
 3. **What you saw.** Black screen, frozen picture, a stutter, a crash, the wrong asset, a late cut. Say when, to the minute if you can, so it can be found in the logs.
-4. **The config.** Your `GaplessVideoConfig` and `GaplessWebConfig`, and how many layers play what.
+4. **The config.** Your `GaplessVideoConfig`, `GaplessWebConfig` and `GaplessDecoders` limits, and how many players play what.
 5. **The assets.** The files or URLs that misbehaved, or a description: codec, size, frame rate, audio, container. A file that reproduces it is the most useful thing you can send. If you can't share it, `ffprobe -show_streams file` output is the next best.
 6. **Your events.** The `GaplessEvent`s around the problem, with their timestamps. Log every event your controller sends; they say what the library saw. A `Recovered` or `PreloadMissed` before a problem is often the cause.
 7. **Whether the sample app shows it.** If the sample app plays the same files the same way on the same device, the problem is in the library or the device. If it doesn't, compare what your app does differently. `samples/README.md` lists the sample's launch options.

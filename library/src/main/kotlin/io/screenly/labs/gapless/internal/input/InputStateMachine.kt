@@ -12,7 +12,7 @@ import io.screenly.labs.gapless.internal.Framing
 import io.screenly.labs.gapless.internal.PlaybackItem
 import java.util.UUID
 
-/** The input a layer shows: which one, for which playback, and how it is framed. */
+/** The input a player shows: which one, for which playback, and how it is framed. */
 internal data class InputSlotState(
     val playbackId: UUID,
     val inputId: String,

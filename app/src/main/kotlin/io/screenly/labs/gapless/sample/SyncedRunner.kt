@@ -39,10 +39,9 @@ import java.util.Locale
  * @param lateMs Cuts this much after each slot starts, to test how a late device catches up.
  * @param wall Plays only the playlist's first video, looping on a timeline that starts with the
  *   session, as a video wall would: a device that joins late starts mid-loop.
- * @param partners A second list, one asset per slot in another layer, changed with this one's in
- *   a single timed layout change (`play(list, startAtMs)`) instead of by a runner of its own.
- * @param layer The layer the schedule plays in. Only that layer's events move it, so two runners
- *   can share one [controller], each with its own layer.
+ * @param player Which of the screen's players this runner drives, for the logs. Player 0's runner
+ *   also runs the shared clock, which the others use too. Runners on the same session cut at the
+ *   same slot boundaries, so two players change together without anything between them.
  */
 @OptIn(ExperimentalGaplessApi::class)
 class SyncedRunner(
@@ -50,37 +49,33 @@ class SyncedRunner(
     private val sync: ClockSync,
     private val anchor: Boolean = true,
     private val lateMs: Long = 0,
-    private val layer: Int = 0,
+    private val player: Int = 0,
     private val wall: Boolean = false,
-    private val partners: ((List<String>) -> List<SampleItem>?)? = null,
     val controller: GaplessController =
         GaplessController(scope = scope, preloadMs = 3_000, clock = GaplessClock { sync.now() }),
     private val resolve: (List<String>) -> List<SampleItem>?,
 ) {
-    // Layer 0 logs as it always has, which samples/sync/compare.py reads; other layers say which.
-    private val prefix = if (layer == 0) "" else "layer=$layer "
+    // Player 0 logs as it always has, which samples/sync/compare.py reads; other players say which.
+    private val prefix = if (player == 0) "" else "player=$player "
 
     private val _status = MutableStateFlow("waiting for the leader")
 
     /** One line about the sync, for the on-screen overlay. */
     val status: StateFlow<String> = _status.asStateFlow()
 
-    private class Slot(val n: Long, val asset: GaplessAsset, val startMs: Long, val partner: GaplessAsset? = null)
+    private class Slot(val n: Long, val asset: GaplessAsset, val startMs: Long)
 
     // The slot handed to play() that hasn't started or failed yet.
     @Volatile private var pending: Slot? = null
 
-    // The partner of the last layout cut to, until it has started.
-    @Volatile private var pendingPartner: Slot? = null
-
-    // How long this layer's cuts to images and pages take to reach the screen, from Started, so
+    // How long this player's cuts to images and pages take to reach the screen, from Started, so
     // they can be asked for that much early. Video gets none: its timeline catches it up.
     @Volatile private var stillLeadMs = 0L
     private val outcomes = Channel<Unit>(Channel.CONFLATED)
 
     fun start() {
-        // Runners that share a controller share the clock too; the first layer's runner runs it.
-        if (layer == 0) sync.start(scope)
+        // The runners of one screen share the clock; the first player's runner runs it.
+        if (player == 0) sync.start(scope)
         scope.launch { controller.events.collect(::onEvent) }
         scope.launch {
             sync.session.filterNotNull().collectLatest { session ->
@@ -91,8 +86,7 @@ class SyncedRunner(
                     _status.value = "can't play the leader's playlist"
                     return@collectLatest
                 }
-                val partnerItems = partners?.invoke(session.ids)
-                if (wall) playWall(session, items) else play(session, items, partnerItems)
+                if (wall) playWall(session, items) else play(session, items)
             }
         }
     }
@@ -109,16 +103,15 @@ class SyncedRunner(
         controller.play(video)
     }
 
-    private suspend fun play(session: SyncSession, items: List<SampleItem>, partnerItems: List<SampleItem>? = null) {
+    private suspend fun play(session: SyncSession, items: List<SampleItem>) {
         val assets = items.map { it.asset }
-        val partnerAssets = partnerItems?.map { it.asset }
         val durations = items.map { it.durationMs }
         val loopMs = durations.sum()
         val offsets = durations.runningFold(0L) { acc, d -> acc + d } // start of each slot in a loop
 
         fun slot(n: Long): Slot {
             val i = (n % assets.size).toInt()
-            return Slot(n, assets[i], session.startMs + (n / assets.size) * loopMs + offsets[i], partnerAssets?.getOrNull(i))
+            return Slot(n, assets[i], session.startMs + (n / assets.size) * loopMs + offsets[i])
         }
 
         // The first slot far enough ahead to load in time.
@@ -131,8 +124,7 @@ class SyncedRunner(
         Log.i(TAG, "${if (sync.isLeader) "Leader" else "Follower"} joins at slot $n " +
             "(${slot(n).asset.id}), loop ${loopMs}ms of ${assets.size} assets")
 
-        fun stage(slot: Slot) =
-            if (slot.partner != null) controller.prepareNext(listOf(slot.asset, slot.partner)) else controller.prepareNext(slot.asset)
+        fun stage(slot: Slot) = controller.prepareNext(slot.asset)
 
         var next = slot(n)
         stage(next)
@@ -141,12 +133,7 @@ class SyncedRunner(
             // early by what its cuts take to reach the screen.
             waitUntil(next.startMs + lateMs - if (anchor && lateMs == 0L) PLAY_AHEAD_MS else 0L)
             pending = next
-            val partner = next.partner
-            if (partner != null) {
-                pendingPartner = next
-                val layout = listOf(next.asset, partner)
-                if (anchor) controller.play(layout, startAtMs = next.startMs) else controller.play(layout)
-            } else if (anchor) {
+            if (anchor) {
                 val lead = if (next.asset is GaplessAsset.Video) 0L else stillLeadMs
                 controller.play(next.asset, startAtMs = next.startMs - lead)
             } else {
@@ -174,19 +161,8 @@ class SyncedRunner(
 
     private fun onEvent(event: GaplessEvent) {
         val slot = pending
-        // The partner layer of a layout logs its own lateness, as a second runner would.
-        val partnerSlot = pendingPartner
-        if (event is GaplessEvent.Started && partnerSlot?.partner != null && event.asset.layer == partnerSlot.partner.layer &&
-            event.asset.id == partnerSlot.partner.id
-        ) {
-            pendingPartner = null
-            val late = sync.fromWallClock(event.timestamp) - partnerSlot.startMs
-            Log.i(TAG, "layer=${event.asset.layer} slot=${partnerSlot.n} asset=${event.asset.id} late=${late}ms " +
-                "offset=${"%.1f".format(Locale.ROOT, sync.offsetMs)}ms rtt=${"%.1f".format(Locale.ROOT, sync.rttMs)}ms")
-            return
-        }
         when (event) {
-            is GaplessEvent.Started -> if (slot != null && event.asset.layer == layer && event.asset.id == slot.asset.id) {
+            is GaplessEvent.Started -> if (slot != null && event.asset.id == slot.asset.id) {
                 pending = null
                 val latency = event.cutLatencyMs
                 if (latency != null && event.asset !is GaplessAsset.Video && latency <= MAX_LEAD_MS) {
@@ -200,12 +176,12 @@ class SyncedRunner(
                     "late ${late} ms  rtt ${"%.1f".format(Locale.ROOT, sync.rttMs)} ms"
                 outcomes.trySend(Unit)
             }
-            is GaplessEvent.PlaybackError -> if (event.asset.layer == layer) {
+            is GaplessEvent.PlaybackError -> {
                 Log.e(TAG, "slot=${slot?.n} ${event.asset.id} failed: ${event.message}")
                 pending = null
                 outcomes.trySend(Unit)
             }
-            is GaplessEvent.PreloadError -> if (event.asset.layer == layer) {
+            is GaplessEvent.PreloadError -> {
                 Log.e(TAG, "${event.asset.id} failed to load: ${event.message}")
                 // Only the asset being cut to matters now; a failed staged one loads again on play().
                 if (slot != null && event.asset.id == slot.asset.id) {

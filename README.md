@@ -18,10 +18,10 @@ Playback
 
 Layouts
 
-- Layers: several assets on screen at once, each placed anywhere on it, such as a video with a ticker under it or a clock in a corner.
-- Whole-layout changes in one cut, keeping an asset that stays the same playing instead of reloading it.
+- Several players on screen at once, laid out with Compose and stacked or side by side, such as a video with a ticker under it or a clock in a corner. Each asset can be placed anywhere in its player.
+- Whole-layout changes with every player cut at the same moment.
 - See-through web pages and images over video, for lower thirds and overlays.
-- A decoder budget shared by the layers, so a device with two decoders isn't asked for three.
+- Decoder limits shared by every player on the screen, so a device with two decoders isn't asked for three.
 
 In step and on time
 
@@ -90,7 +90,7 @@ class MainActivity : ComponentActivity() {
 
 ## Documentation
 
-- [API reference](docs/reference/README.md): the controller, the player and its options, assets, events, layers, synced playback, web pages and background audio.
+- [API reference](docs/reference/README.md): the controller, the player and its options, assets, events, several players, synced playback, web pages and background audio.
 - [Signage guide](docs/signage/README.md): building a signage player on the library, including what it leaves to your app, configuring it per device, preparing content, and the traps found on real devices.
 - [Tested devices](docs/devices/README.md): what works on each device tried, a config to start from, and the known issues.
 - [Library development](docs/development/README.md): the principles that decide what belongs in the library, how it's built, and how to test a change.

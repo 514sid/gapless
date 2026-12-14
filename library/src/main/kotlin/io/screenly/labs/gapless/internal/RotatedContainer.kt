@@ -1,15 +1,17 @@
 package io.screenly.labs.gapless.internal
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 
+/**
+ * Turns [content] by [rotation] degrees. It paints nothing of its own, so what is behind the player
+ * shows wherever the content draws nothing, a player stacked over another included.
+ */
 @Composable
 internal fun RotatedContainer(
     rotation: Int,
@@ -19,7 +21,6 @@ internal fun RotatedContainer(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black)
             .graphicsLayer { rotationZ = rotation.toFloat() }
             .layout { measurable, constraints ->
                 val isSwapped = rotation == 90 || rotation == 270
@@ -40,7 +41,6 @@ internal fun RotatedContainer(
             }
     ) {
         Box(
-            // No background of its own: the outer box has already filled the same area with black.
             modifier = modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
         ) {

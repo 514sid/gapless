@@ -15,10 +15,10 @@ import androidx.compose.ui.layout.onPlaced
 import io.screenly.labs.gapless.internal.placed
 
 /**
- * The app's content for a layer, in two slots. The slot not on screen stays composed at zero
+ * The app's content for a player, in two slots. The slot not on screen stays composed at zero
  * alpha, so content staged there is laid out before its cut.
  *
- * @param visible Whether app content is what the layer shows.
+ * @param visible Whether app content is what the player shows.
  */
 @Composable
 internal fun ContentPlayer(machine: ContentStateMachine, visible: Boolean, modifier: Modifier = Modifier) {

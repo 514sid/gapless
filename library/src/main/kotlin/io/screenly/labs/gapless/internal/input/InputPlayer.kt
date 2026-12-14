@@ -21,8 +21,8 @@ import io.screenly.labs.gapless.internal.fitted
 import io.screenly.labs.gapless.internal.placed
 
 /**
- * The TV input a layer shows, in a [TvView]. A TvView is a SurfaceView, so it is only composed
- * while an input is shown: composed, it would cut its area out of the layers below even when idle.
+ * The TV input a player shows, in a [TvView]. A TvView is a SurfaceView, so it is only composed
+ * while an input is shown: composed, it would cut its area out of what is below even when idle.
  */
 @Composable
 internal fun InputPlayer(machine: InputStateMachine, modifier: Modifier = Modifier) {

@@ -16,14 +16,14 @@ data class SampleItem(val asset: GaplessAsset, val durationMs: Long) {
         else -> this
     }
 
-    /** The item shown in [placement], in [layer]. */
-    fun placed(placement: GaplessPlacement, layer: Int): SampleItem = copy(
+    /** The item shown in [placement] of its player. */
+    fun placed(placement: GaplessPlacement): SampleItem = copy(
         asset = when (asset) {
-            is GaplessAsset.Video -> asset.copy(placement = placement, layer = layer)
-            is GaplessAsset.Image -> asset.copy(placement = placement, layer = layer)
-            is GaplessAsset.Web -> asset.copy(placement = placement, layer = layer)
-            is GaplessAsset.Input -> asset.copy(placement = placement, layer = layer)
-            is GaplessAsset.Content -> asset.copy(placement = placement, layer = layer)
+            is GaplessAsset.Video -> asset.copy(placement = placement)
+            is GaplessAsset.Image -> asset.copy(placement = placement)
+            is GaplessAsset.Web -> asset.copy(placement = placement)
+            is GaplessAsset.Input -> asset.copy(placement = placement)
+            is GaplessAsset.Content -> asset.copy(placement = placement)
         },
     )
 }
@@ -180,7 +180,7 @@ class SampleManifest(
                     muted = a.optBoolean("muted"),
                     fit = fit, backgroundColor = background,
                 )
-                GaplessAsset.Kind.Input, GaplessAsset.Kind.Content, null -> throw IllegalArgumentException("Sample \"$id\" has unsupported mimeType \"$mimeType\"")
+                null -> throw IllegalArgumentException("Sample \"$id\" has unsupported mimeType \"$mimeType\"")
             }
         }
 

@@ -36,7 +36,7 @@ object Results {
             .put("summary", JSONObject().apply { analysis.summary.forEach { (k, v) -> put(k, v ?: JSONObject.NULL) } })
             .put("cuts", JSONArray(analysis.cuts.map { c ->
                 JSONObject()
-                    .put("layer", c.layer).put("from", c.from).put("to", c.to).put("kind", c.kind)
+                    .put("player", c.player).put("from", c.from).put("to", c.to).put("kind", c.kind)
                     .put("reason", c.reason ?: JSONObject.NULL)
                     .put("late_ms", c.lateMs ?: JSONObject.NULL)
                     .put("freeze_extra_ms", c.extraFreezeMs ?: JSONObject.NULL)
@@ -47,7 +47,7 @@ object Results {
             }))
             .put("clips", JSONArray(analysis.clips.map { c ->
                 JSONObject()
-                    .put("layer", c.layer).put("asset", c.assetId).put("fps", c.fps)
+                    .put("player", c.player).put("asset", c.assetId).put("fps", c.fps)
                     .put("released", c.released)
                     .put("shown", c.shown ?: JSONObject.NULL)
                     .put("not_shown", c.notShown ?: JSONObject.NULL)
@@ -74,11 +74,11 @@ object Results {
         starts.forEach { idOf(it.playbackId) }
         return JSONObject()
             .put("clips", JSONArray(starts.map { JSONObject().put("asset", it.asset.id).put("id", idOf(it.playbackId)) }))
-            .put("plays", JSONArray(r.plays.map { JSONArray(listOf(it.layer, it.assetId, it.dueNs)) }))
-            .put("released", JSONArray(analysis.releases.map { JSONArray(listOf(it.layer, idOf(it.playbackId), it.ptsUs, it.releaseNs)) }))
-            .put("drawn", JSONArray(r.drawn.map { JSONArray(listOf(it.layer, it.releaseNs, it.shownNs)) }))
-            .put("rendered", JSONArray(r.rendered.map { JSONArray(listOf(it.layer, it.releaseNs, it.shownNs)) }))
-            .put("cuts", JSONArray(r.cuts.map { JSONArray(listOf(it.layer, idOf(it.playbackId), it.kind.name, it.reason ?: "", it.atNs)) }))
+            .put("plays", JSONArray(r.plays.map { JSONArray(listOf(it.player, it.assetId, it.dueNs)) }))
+            .put("released", JSONArray(analysis.releases.map { JSONArray(listOf(it.player, idOf(it.playbackId), it.ptsUs, it.releaseNs)) }))
+            .put("drawn", JSONArray(r.drawn.map { JSONArray(listOf(it.player, it.releaseNs, it.shownNs)) }))
+            .put("rendered", JSONArray(r.rendered.map { JSONArray(listOf(it.player, it.releaseNs, it.shownNs)) }))
+            .put("cuts", JSONArray(r.cuts.map { JSONArray(listOf(it.player, idOf(it.playbackId), it.kind.name, it.reason ?: "", it.atNs)) }))
             .put("events", JSONArray(r.events.map { JSONArray(listOf(it.event::class.simpleName, it.atNs)) }))
             .put("refreshes", JSONArray(r.refreshes.toList()))
     }

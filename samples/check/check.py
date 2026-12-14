@@ -56,8 +56,8 @@ def judge(f, flags):
     elif f.get("hard_cuts"):
         causes = ", ".join(f"{cause} x{n}" for cause, n in sorted(f["hard_cuts"].items(), key=lambda kv: -kv[1]))
         warn.append(f"{sum(f['hard_cuts'].values())} hard cuts ({causes})")
-    if engine("decoder given to another zone"):
-        warn.append(f"{engine('decoder given to another zone')} staged clips lost their decoder to the other layer")
+    if engine("decoder given to another player"):
+        warn.append(f"{engine('decoder given to another player')} staged clips lost their decoder to another player")
     if f["over_limit"]:
         warn.append(f"{f['over_limit']} clips played over the decoder limit")
     if f["hold_p95"] is not None and f["hold_p95"] > LATE_CUT_MS:

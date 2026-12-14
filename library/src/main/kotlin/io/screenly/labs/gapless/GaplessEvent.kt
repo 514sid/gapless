@@ -7,8 +7,7 @@ public sealed class GaplessEvent {
 
     /*
      * cutId: the events a cut causes carry the id that GaplessController.play (or start) returned
-     * for it, so an app can tell which call they answer, and tell one layout change from several
-     * layer changes. It is null for events no call of the app's caused, such as a player brought
+     * for it, so an app can tell which call they answer. It is null for events no call of the app's caused, such as a player brought
      * back after its activity was recreated.
      */
 
@@ -23,7 +22,7 @@ public sealed class GaplessEvent {
      * was called, so a slow start doesn't cut the end off the clip.
      *
      * [cutId] is what the [GaplessController.play] or [GaplessController.start] that cut to the
-     * asset returned. Every layer cut by one [GaplessController.play] of a list has the same one.
+     * asset returned.
      *
      * [cutLatencyMs] is how long the cut took to reach the screen: from when the library made it,
      * once the asset could be shown, to [timestamp]. It is null when the player never confirmed the
@@ -93,14 +92,12 @@ public sealed class GaplessEvent {
     public data class PreloadMissed(val asset: GaplessAsset, val preloadMs: Long, val elapsedMs: Long, override val timestamp: Long = System.currentTimeMillis(), val cutId: UUID? = null) : GaplessEvent()
 
     /**
-     * A video needed a decoder when every one allowed by [GaplessVideoConfig.maxVideoDecoders]
-     * was already held by a clip on screen in another layer, so more layers want to show video
-     * than the limit allows.
+     * A video needed a decoder when every one allowed by [GaplessDecoders.maxVideoDecoders]
+     * was already held by a clip on screen in another player sharing them, so more players want
+     * to show video than the limit allows.
      *
-     * With [rejected] false the clip is played anyway, one decoder over the limit, and the device
-     * decides what happens. With [rejected] true, which is
-     * [GaplessVideoConfig.rejectOverDecoderLimit], the clip is not played: the layer keeps what it
-     * was showing and a [PlaybackError] for the clip follows, so move on to another asset.
+     * The clip is not played: the player keeps what it was showing and a [PlaybackError] for the clip
+     * follows, so move on to another asset.
      *
      * Not emitted for a next clip that finds no spare decoder; that clip only gets a hard cut.
      */
@@ -108,7 +105,6 @@ public sealed class GaplessEvent {
         val asset: GaplessAsset,
         val playbackId: UUID,
         val maxVideoDecoders: Int,
-        val rejected: Boolean,
         override val timestamp: Long = System.currentTimeMillis(),
     ) : GaplessEvent()
 
@@ -117,15 +113,16 @@ public sealed class GaplessEvent {
      * needed in reply: the clip goes on from where it was, or a [PlaybackError] follows once
      * retries run out. It says what goes wrong on a device while every clip still plays.
      *
-     * [otherDecoderOpen] is true when the layer had a decoder open for another clip at the time,
+     * [otherDecoderOpen] is true when the player had a decoder open for another clip at the time,
      * usually the next one staged behind it. Some devices can't run two decoders at once, and the
      * second one stalls or takes the decoder from the clip on screen without an error. If faults
-     * on a device keep coming with [otherDecoderOpen] true, turn on [GaplessVideoConfig.hardCuts]
-     * for it, which applies without new players.
+     * on a device keep coming with [otherDecoderOpen] true, set
+     * [GaplessDecoders.maxVideoDecoders] to the number of players that play video for it, so no
+     * clip is staged on a second decoder. A new number applies without new players.
      *
      * [attempt] counts the retries of this clip so far, from 1. It is 0 for a staged clip whose
      * decoder failed to open, or drew nothing, beside the clip on screen: that clip isn't retried
-     * but cut to with a hard cut, and the layer's cuts are hard cuts from then on.
+     * but cut to with a hard cut, and the player's cuts are hard cuts from then on.
      */
     public data class Recovered(
         val asset: GaplessAsset,

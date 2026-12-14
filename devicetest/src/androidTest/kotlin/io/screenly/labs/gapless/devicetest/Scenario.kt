@@ -9,15 +9,18 @@ import io.screenly.labs.gapless.GaplessRotation
 import io.screenly.labs.gapless.GaplessVideoConfig
 
 /**
- * One way of playing, measured end to end: the player's config, what each layer plays and when
+ * One way of playing, measured end to end: the players' config, what each player plays and when
  * each cut comes, what is done to the app while it plays, and what the run must show to pass.
  */
 @OptIn(GaplessDiagnosticsApi::class)
 data class Scenario(
     val name: String,
     val config: GaplessVideoConfig,
-    /** What each layer plays, in order. */
-    val layers: List<List<GaplessAsset>>,
+    /**
+     * What each player plays, in order. Each player has its own controller, and they are stacked
+     * full screen, the later ones over the earlier, so each asset's placement says where it shows.
+     */
+    val players: List<List<GaplessAsset>>,
     /** How far through each asset the next is played: 1 at its end, less for a cut set off early. */
     val cutAt: Double = 1.0,
     /** Things done to the app while it plays, at these times from the start. */
@@ -29,18 +32,20 @@ data class Scenario(
     /** Samples a decoder must declare it can play, or the scenario is skipped. */
     val needs: Set<String> = emptySet(),
     val rotation: GaplessRotation = GaplessRotation.Deg0,
-    val layerKinds: Map<Int, Set<GaplessAsset.Kind>> = emptyMap(),
+    /** The decoder limits every player shares, as [io.screenly.labs.gapless.GaplessDecoders] takes them. */
+    val maxVideoDecoders: Int? = null,
+    val maxLargeVideoDecoders: Int? = 1,
     /** Whether each next asset is staged with prepareNext before it is played. */
     val staged: Boolean = true,
     /** Whether each asset is played ahead of time with a start time, as synced screens do. */
     val synced: Boolean = false,
-    /** How long after layer 0 each further layer starts, so that they don't race for decoders. */
+    /** How long after player 0 each further player starts, so that they don't race for decoders. */
     val staggerMs: Long = 0,
     /**
-     * Whole-screen layouts played in turn with play(list), each [stepMs] after the one before,
-     * instead of [layers] played asset by asset.
+     * Whole-screen layouts played in turn, each [stepMs] after the one before, instead of [players]
+     * played asset by asset: one asset per player, or null for a player that shows nothing.
      */
-    val steps: List<List<GaplessAsset>> = emptyList(),
+    val steps: List<List<GaplessAsset?>> = emptyList(),
     val stepMs: Long = 4_000,
     /** Further checks on the run: each problem found fails the scenario. */
     val check: (Analysis) -> List<String> = { emptyList() },
@@ -82,12 +87,11 @@ data class Scenario(
 
         private fun playlist(
             vararg names: String,
-            layer: Int = 0,
             placement: GaplessPlacement = GaplessPlacement.Full,
             volume: Float = 0f,
             sized: Boolean = true,
             durationMs: Long? = null,
-        ) = names.mapIndexed { i, name -> Media.asset(name, i, layer, placement, volume, sized, durationMs) }
+        ) = names.mapIndexed { i, name -> Media.asset(name, i, placement, volume, sized, durationMs) }
 
         /** One file six times over: every cut has the same formats on both sides. */
         private fun same() = playlist(*Array(7) { "h264_1080p30" })
@@ -161,14 +165,14 @@ data class Scenario(
         private fun broken() = playlist("h264_1080p30", "broken_garbage", "h264_1080p30", "broken_truncated", "image_jpg", "broken_missing", "h264_1080p30")
 
         private fun sideBySide(left: String, right: String, n: Int = 6): List<List<GaplessAsset>> = listOf(
-            playlist(*Array(n) { left }, layer = 0, placement = GaplessPlacement(0f, 0f, 0.5f, 1f)),
-            playlist(*Array(n) { right }, layer = 1, placement = GaplessPlacement(0.5f, 0f, 0.5f, 1f)),
+            playlist(*Array(n) { left }, placement = GaplessPlacement(0f, 0f, 0.5f, 1f)),
+            playlist(*Array(n) { right }, placement = GaplessPlacement(0.5f, 0f, 0.5f, 1f)),
         )
 
-        /** Video in the top four fifths, pages in a strip below it on a layer that may only show pages and images. */
+        /** Video in the top four fifths, and pages and images in a strip below it, in a second player. */
         private fun videoAndStrip(): List<List<GaplessAsset>> = listOf(
             playlist("h264_1080p30", "hevc_1080p30", "h264_1080p30", "hevc_1080p30", placement = GaplessPlacement(0f, 0f, 1f, 0.8f)),
-            playlist("page_timer", "image_png", "page_timer", "h264_720p30", "page_timer", "image_png", layer = 1, placement = GaplessPlacement(0f, 0.8f, 1f, 0.2f)),
+            playlist("page_timer", "image_png", "page_timer", "image_jpg", "page_timer", "image_png", placement = GaplessPlacement(0f, 0.8f, 1f, 0.2f)),
         )
 
         /** The app's own Compose clock between clips, a page and an image. */
@@ -181,7 +185,7 @@ data class Scenario(
          * no later than [LATER_MS] after it was due.
          */
         private val appContentOnTime: (Analysis) -> List<String> = { a ->
-            val cuts = a.cuts.filter { Media.sampleOf(it.to).kind == GaplessAsset.Kind.Content }
+            val cuts = a.cuts.filter { Media.sampleOf(it.to).kind == Media.Kind.Content }
             buildList {
                 if (cuts.isEmpty()) add("no cut to app content was measured")
                 cuts.filter { (it.startedLateMs ?: Double.MAX_VALUE) > LATER_MS }
@@ -189,12 +193,15 @@ data class Scenario(
             }
         }
 
-        /** Layouts in turn: a clip full screen, the same clip with an image in a corner, the clip moved, another clip. */
-        private fun layouts(): List<List<GaplessAsset>> {
+        /**
+         * Layouts in turn on two players: a clip full screen, the same clip with an image over a
+         * corner, the clip moved, another clip.
+         */
+        private fun layouts(): List<List<GaplessAsset?>> {
             val clip = Media.asset("h264_1080p30", 0)
-            val corner = Media.asset("image_alpha", 0, layer = 1, placement = GaplessPlacement(0.7f, 0.7f, 0.3f, 0.3f))
+            val corner = Media.asset("image_alpha", 0, placement = GaplessPlacement(0.7f, 0.7f, 0.3f, 0.3f))
             val moved = Media.asset("h264_1080p30", 1, placement = GaplessPlacement(0f, 0f, 0.5f, 1f))
-            return listOf(listOf(clip), listOf(clip, corner), listOf(moved), listOf(Media.asset("hevc_1080p30", 2)))
+            return listOf(listOf(clip, null), listOf(clip, corner), listOf(moved, null), listOf(Media.asset("hevc_1080p30", 2), null))
         }
 
         private val seamless = setOf(Cut.Seamless)
@@ -203,24 +210,23 @@ data class Scenario(
 
         /** Cuts from an image to a video must be seamless: the video had a decoder while the image showed. */
         private val seamlessAfterImages: (Analysis) -> List<String> = { a ->
-            a.cuts.filter { Media.sampleOf(it.from).kind == GaplessAsset.Kind.Image && it.kind != Cut.Seamless.name }
+            a.cuts.filter { Media.sampleOf(it.from).kind == Media.Kind.Image && it.kind != Cut.Seamless.name }
                 .map { "${it.from} to ${it.to} was ${it.kind}, not seamless" }
         }
 
         /** The video path a rotated player must fall back to: TextureViews, whose frames are drawn. */
         private val drawnOnTextures: (Analysis) -> List<String> = { a ->
-            a.frameSource.filterValues { it == "codec" }.keys.map { "layer $it played on a SurfaceView" }
+            a.frameSource.filterValues { it == "codec" }.keys.map { "player $it played on a SurfaceView" }
         }
 
-        /** Layer 1 may only show pages and images, so the video sent to it must be refused, and no decoder opened there. */
         /** Where the image sits above the page, and the part of it the screenshots look at. */
         private val corner = GaplessPlacement(0.6f, 0.6f, 0.4f, 0.4f)
         private val insideCorner = GaplessPlacement(0.65f, 0.65f, 0.3f, 0.3f)
 
-        /** A page playing a video in layer 0, and an image above part of it in layer 1. */
+        /** A page playing a video in one player, and an image above part of it in a player over it. */
         private fun pageVideoUnderImage() = listOf(
             playlist("page_video"),
-            playlist("image_png", layer = 1, placement = corner, durationMs = 16_000),
+            playlist("image_png", placement = corner, durationMs = 16_000),
         )
 
         /**
@@ -253,22 +259,15 @@ data class Scenario(
             }
         }
 
-        private val refusedOnStrip: (Analysis) -> List<String> = { a ->
-            buildList {
-                if (a.errorsFor("h264_720p30").isEmpty()) add("the video sent to the page-only layer wasn't refused")
-                if (a.decodersOpenedOn(1) > 0) add("the page-only layer opened a video decoder")
-            }
-        }
-
-        /** A play() on a layout must keep the clip that stays, and only cut what changed. */
+        /** A layout change must keep the clip that stays, and only cut what changed. */
         private val layoutKeepsClip: (Analysis) -> List<String> = { a ->
             val starts = a.startsOf("h264_1080p30#0")
             if (starts != 1) listOf("the clip kept between layouts started $starts times") else emptyList()
         }
 
-        /** The decoder limit must be reached, and the second layer refused rather than given a decoder. */
+        /** The decoder limit must be reached, and the second player's clips refused rather than given a decoder. */
         private val rejectsOverLimit: (Analysis) -> List<String> = { a ->
-            if (a.events.none { it is GaplessEvent.DecoderLimitReached && it.rejected }) listOf("no DecoderLimitReached with rejected") else emptyList()
+            if (a.events.none { it is GaplessEvent.DecoderLimitReached }) listOf("no DecoderLimitReached") else emptyList()
         }
 
         /** The playlist of animations, [loops] times over, every asset with an id of its own. */
@@ -330,8 +329,6 @@ data class Scenario(
         /** How long after a cut the page's sound has to have stopped. */
         private const val SOUND_GRACE_NS = 500_000_000L
 
-        private val pagesAndImages = mapOf(1 to setOf(GaplessAsset.Kind.Web, GaplessAsset.Kind.Image))
-
         private fun configChanges(base: GaplessVideoConfig) = listOf(
             8_000L to Action.Config(base.copy(stallTimeoutMs = 20_000)),
             20_000L to Action.Config(base.copy(stallTimeoutMs = 20_000, minBufferMs = 1_500)),
@@ -367,38 +364,36 @@ data class Scenario(
             Scenario("reuse_fast_texture", texture.copy(reuseDecoder = true), listOf(fast()), videoCuts = reused),
             // Clips that can't share a decoder go back to two.
             Scenario("reuse_mixed_texture", texture.copy(reuseDecoder = true), listOf(mixed()), needs = setOf("hevc_1080p30", "vp9_1080p30")),
-            Scenario("reuse_hard_cuts_texture", texture.copy(reuseDecoder = true, hardCuts = true), listOf(same()), videoCuts = reused),
+            Scenario("reuse_hard_cuts_texture", texture.copy(reuseDecoder = true), listOf(same()), maxVideoDecoders = 1, videoCuts = reused),
             // Cuts set off part way through a clip, as a button or a sensor would.
             Scenario("trigger_texture", texture, listOf(same()), cutAt = 0.4, videoCuts = seamless),
             Scenario("trigger_surface", surface, listOf(same()), cutAt = 0.4, videoCuts = seamless),
             Scenario("trigger_reuse_texture", texture.copy(reuseDecoder = true), listOf(same()), cutAt = 0.4, videoCuts = setOf(Cut.Seek)),
-            // Hard cuts: one decoder for the layer, or hard cuts asked for.
-            Scenario("one_decoder_texture", texture.copy(maxVideoDecoders = 1), listOf(same()), videoCuts = hard),
-            Scenario("one_decoder_surface", surface.copy(maxVideoDecoders = 1), listOf(same()), videoCuts = hard),
+            // Hard cuts: one decoder for the player.
+            Scenario("one_decoder_texture", texture, listOf(same()), maxVideoDecoders = 1, videoCuts = hard),
+            Scenario("one_decoder_surface", surface, listOf(same()), maxVideoDecoders = 1, videoCuts = hard),
             Scenario(
-                "one_decoder_images_texture", texture.copy(maxVideoDecoders = 1),
-                listOf(playlist("h264_1080p30", "image_jpg", "h264_1080p30", "image_png", "hevc_1080p30", "h264_1080p30")),
+                "one_decoder_images_texture", texture, maxVideoDecoders = 1,
+                players = listOf(playlist("h264_1080p30", "image_jpg", "h264_1080p30", "image_png", "hevc_1080p30", "h264_1080p30")),
                 needs = setOf("hevc_1080p30"), check = seamlessAfterImages,
             ),
-            Scenario("hard_cuts_texture", texture.copy(hardCuts = true), listOf(same()), videoCuts = hard),
-            Scenario("hard_cuts_surface", surface.copy(hardCuts = true), listOf(same()), videoCuts = hard),
-            // Two layers side by side, each with its own schedule.
-            Scenario("layers_texture", texture, sideBySide("h264_1080p30", "hevc_1080p30"), needs = setOf("hevc_1080p30")),
-            Scenario("layers_surface", surface, sideBySide("h264_1080p30", "hevc_1080p30"), needs = setOf("hevc_1080p30")),
-            // A page's own video must stay beneath an image in the layer above.
+            // Two players side by side, each with its own schedule.
+            Scenario("players_texture", texture, sideBySide("h264_1080p30", "hevc_1080p30"), needs = setOf("hevc_1080p30")),
+            Scenario("players_surface", surface, sideBySide("h264_1080p30", "hevc_1080p30"), needs = setOf("hevc_1080p30")),
+            // A page's own video must stay beneath an image in the player above.
             Scenario("page_video_under_texture", texture, pageVideoUnderImage(), actions = screenshotsOverPage, check = imageStaysAbovePage),
-            // Two layers sharing two decoders: staged clips lose theirs to the other layer and cut hard.
-            Scenario("layers_budget_texture", texture.copy(maxVideoDecoders = 2), sideBySide("h264_1080p30", "hevc_1080p30"), needs = setOf("hevc_1080p30")),
-            Scenario("layers_budget_surface", surface.copy(maxVideoDecoders = 2), sideBySide("h264_1080p30", "hevc_1080p30"), needs = setOf("hevc_1080p30")),
-            // One decoder for two layers, with clips over the limit refused: the second layer gets none.
+            // Two players sharing two decoders: staged clips lose theirs to the other player and cut hard.
+            Scenario("players_budget_texture", texture, sideBySide("h264_1080p30", "hevc_1080p30"), maxVideoDecoders = 2, needs = setOf("hevc_1080p30")),
+            Scenario("players_budget_surface", surface, sideBySide("h264_1080p30", "hevc_1080p30"), maxVideoDecoders = 2, needs = setOf("hevc_1080p30")),
+            // One decoder for two players, with clips over the limit refused: the second player gets none.
             Scenario(
-                "layers_reject_texture", texture.copy(maxVideoDecoders = 1, rejectOverDecoderLimit = true),
-                sideBySide("h264_1080p30", "hevc_1080p30", n = 3), needs = setOf("hevc_1080p30"),
+                "players_reject_texture", texture,
+                sideBySide("h264_1080p30", "hevc_1080p30", n = 3), maxVideoDecoders = 1, needs = setOf("hevc_1080p30"),
                 failing = setOf("hevc_1080p30"), staggerMs = 1_500, check = rejectsOverLimit,
             ),
-            // Video beside a strip of pages, on a layer that may only show pages and images.
-            Scenario("strip_texture", texture, videoAndStrip(), layerKinds = pagesAndImages, needs = setOf("hevc_1080p30"), failing = setOf("h264_720p30"), check = refusedOnStrip),
-            Scenario("strip_surface", surface, videoAndStrip(), layerKinds = pagesAndImages, needs = setOf("hevc_1080p30"), failing = setOf("h264_720p30"), check = refusedOnStrip),
+            // Video above a strip of pages and images in a second player.
+            Scenario("strip_texture", texture, videoAndStrip(), needs = setOf("hevc_1080p30")),
+            Scenario("strip_surface", surface, videoAndStrip(), needs = setOf("hevc_1080p30")),
             // A rotated player, which plays on TextureViews even when SurfaceViews are asked for.
             Scenario(
                 "rotated", surface, listOf(playlist("h264_portrait", "h264_1080p30", "h264_portrait", "h264_1080p30")),
@@ -407,7 +402,7 @@ data class Scenario(
             // The app's own Compose UI as an asset, between clips, a page and an image.
             Scenario("app_content_texture", texture, listOf(appContent()), needs = setOf("hevc_1080p30"), check = appContentOnTime),
             Scenario("app_content_surface", surface, listOf(appContent()), needs = setOf("hevc_1080p30"), check = appContentOnTime),
-            // Whole-screen layouts switched with one play() each.
+            // Whole-screen layouts on two players, each change cut on both at one time.
             Scenario("layouts_texture", texture, emptyList(), steps = layouts(), needs = setOf("hevc_1080p30"), check = layoutKeepsClip),
             // Clips above 1080p.
             Scenario("uhd_texture", texture, listOf(uhd()), needs = setOf("hevc_2160p30", "h264_2160p30")),
@@ -435,7 +430,7 @@ data class Scenario(
                 actions = listOf(5_000L to Action.TrimMemory("RUNNING_CRITICAL"), 15_000L to Action.TrimMemory("RUNNING_CRITICAL")),
             ),
             // Images and pages: animations over several loops, images and pages back to back, a page
-            // first, a page's sound stopping when it leaves the screen, and pages on two layers.
+            // first, a page's sound stopping when it leaves the screen, and pages in two players.
             Scenario("animated_texture", texture, listOf(animated(loops = 4)), check = animationsKeepUp),
             Scenario(
                 "images_texture", texture,
@@ -448,13 +443,13 @@ data class Scenario(
                 check = pageGoesQuiet,
             ),
             Scenario(
-                "layers_pages_texture", texture,
+                "players_pages_texture", texture,
                 listOf(
                     playlist("page_timer", "image_png", "h264_1080p30", "page_timer", "image_jpg", "page_timer", placement = GaplessPlacement(0f, 0f, 0.5f, 1f)),
-                    playlist("image_jpg", "page_timer", "page_script", "h264_720p30", "page_timer", "image_png", layer = 1, placement = GaplessPlacement(0.5f, 0f, 0.5f, 1f)),
+                    playlist("image_jpg", "page_timer", "page_script", "h264_720p30", "page_timer", "image_png", placement = GaplessPlacement(0.5f, 0f, 0.5f, 1f)),
                 ),
             ),
-            // Files with sound and no video, given as videos: played over the layer's background,
+            // Files with sound and no video, given as videos: played over the player's background,
             // started on time, and the clips after them play.
             Scenario(
                 "audio_only_texture", texture,

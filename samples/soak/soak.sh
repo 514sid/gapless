@@ -6,9 +6,9 @@
 # Defaults: 24 hours, a sample every 300 seconds. Set ANDROID_SERIAL to pick the device (an
 # ip:port is reconnected if it drops), SOAK_PLAYLIST for another playlist than "soak", and
 # SOAK_EXTRAS for the launch extras, which replace the default "--ef volume 0". They pick the mode
-# under test, for example two layers on SurfaceViews sharing two decoders:
+# under test, for example two players on SurfaceViews sharing two decoders:
 #
-#   SOAK_EXTRAS="--ef volume 0 --ez surface true --ei layers 2 --ei decoders 2" samples/soak/soak.sh 8
+#   SOAK_EXTRAS="--ef volume 0 --ez surface true --ei players 2 --ei decoders 2" samples/soak/soak.sh 8
 #
 # Writes into soak-<date>/ in the current directory, then runs report.py on it. Keep the computer
 # awake and on the same network as the device.

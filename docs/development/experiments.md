@@ -206,7 +206,7 @@ The remaining few hundred milliseconds is how long the seek took on that TV; the
 
 ## Changing layout at a time on synced screens
 
-Kept. `play(list, startAtMs)` holds a layout change until its start time and cuts each layer as a single timed `play` would. Measured on two TCL TVs on TextureView, two layers of the mixed playlist with `maxVideoDecoders = 2`, 150 s each, against the earlier way of running a timed schedule per layer:
+Kept, then removed with layers: an app now changes a layout itself, timing a `play` on each player for the same start (see [several players](../reference/players.md#changing-the-whole-layout)). The measurement below still holds for that recipe. `play(list, startAtMs)` held a layout change until its start time and cuts each layer as a single timed `play` would. Measured on two TCL TVs on TextureView, two layers of the mixed playlist with `maxVideoDecoders = 2`, 150 s each, against the earlier way of running a timed schedule per layer:
 
 | | Layer 0, TVs apart (median / 95th) | Layer 1, TVs apart (median / 95th) |
 | --- | --- | --- |

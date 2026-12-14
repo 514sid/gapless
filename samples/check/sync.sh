@@ -41,15 +41,15 @@ sleep $((SECS + 12))
 for n in leader follower; do
     [ $n = leader ] && d=$LEADER || d=$FOLLOWER
     adb -s "$d" logcat -d -v time > "$OUT/$n.raw"
-    # The second layer's slots carry "layer=1"; compare.py wants one layer per file.
-    grep -v "layer=1 slot" "$OUT/$n.raw" > "$OUT/$n.txt"
-    grep "layer=1 slot" "$OUT/$n.raw" > "$OUT/$n-layer1.txt"
+    # The second player's slots carry "player=1"; compare.py wants one player per file.
+    grep -v "player=1 slot" "$OUT/$n.raw" > "$OUT/$n.txt"
+    grep "player=1 slot" "$OUT/$n.raw" > "$OUT/$n-player1.txt"
 done
 {
     python3 "$HERE/../sync/compare.py" "$OUT/leader.txt" "$OUT/follower.txt"
-    if [ -s "$OUT/leader-layer1.txt" ]; then
-        echo "Second layer:"
-        python3 "$HERE/../sync/compare.py" "$OUT/leader-layer1.txt" "$OUT/follower-layer1.txt"
+    if [ -s "$OUT/leader-player1.txt" ]; then
+        echo "Second player:"
+        python3 "$HERE/../sync/compare.py" "$OUT/leader-player1.txt" "$OUT/follower-player1.txt"
     fi
     for n in leader follower; do
         f="$OUT/$n.raw"

@@ -72,8 +72,8 @@ public sealed class GaplessAudioEvent {
 }
 
 /**
- * Sound with no picture: background music or announcements, played apart from the visual layers
- * of any [GaplessPlayer]. Tracks staged with [prepareNext] follow the one playing with no gap
+ * Sound with no picture: background music or announcements, played apart from any
+ * [GaplessPlayer]. Tracks staged with [prepareNext] follow the one playing with no gap
  * between them, as Media3 plays a playlist: an encoder's padding is trimmed where the file
  * records it (MP3 with a LAME or iTunes header, AAC in MP4).
  *

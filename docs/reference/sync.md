@@ -17,11 +17,11 @@ manager.play(next, startAtMs = slotStart)
 ```
 
 An asset of any kind whose start time is still ahead waits for it, so call `play` a few hundred
-milliseconds early, and stage the asset with `prepareNext` before then so the cut is seamless. A
-`start`, `play` or `stop` called meanwhile replaces it. An image, a page or another asset that
-isn't a video is cut slightly before its start time, by as long as the layer's recent staged cuts
-to such assets took to reach the screen, so it appears on time rather than a frame late. A video
-is cut at its start time, and then kept on that timeline while it plays:
+milliseconds early, and stage the asset with `prepareNext` before then so there is no gap at the cut. A
+`start`, `play` or `stop` called meanwhile replaces it. Every asset is cut at its start time and
+reaches the screen a little after it; for an image or page that should appear on time, see
+[Asking for an image or page early](#asking-for-an-image-or-page-early). A video is kept on that
+timeline while it plays:
 
 - A clip that started late plays up to 5% faster until it has caught up, over about two seconds.
 - A clip that drifts from the shared clock is sped up or slowed down by a fraction of a percent.
@@ -35,19 +35,12 @@ clip on a controller without a clock, play exactly as before.
 
 ## Layout changes at a time
 
-`play(assets, startAtMs)` changes the whole screen at a time on the shared clock, so screens that
-switch layouts do it together rather than each as soon as its own assets have loaded:
-
-```kotlin
-manager.prepareNext(nextLayout)                       // a few seconds ahead
-manager.play(nextLayout, startAtMs = slotStart)       // a few hundred ms ahead
-```
-
-Nothing is cut before the start time. At it, every layer is cut together, and a video is kept on
-that timeline. Layers left out of the list are cleared at the start time, and an asset already on
-screen, unchanged, keeps playing. An asset that isn't ready by then is waited for, up to
-`readyTimeoutMs` from the call. A `play`, `start` or `stop` of a layer's own in the meantime
-replaces that layer's part of the change.
+A screen made of several players changes its whole layout by giving each player's controller the
+same start time: stage what changes with `prepareNext` a few seconds ahead, then call
+`play(asset, startAtMs = slotStart)` on each, and `stop()` a player left empty at that time. With
+times on the shared clock, screens that switch layouts do it together rather than each as soon as
+its own assets have loaded. [Changing the whole layout](players.md#changing-the-whole-layout) has
+the code.
 
 ## Asking for an image or page early
 
@@ -68,14 +61,12 @@ val lead = if (next is GaplessAsset.Video) 0L else stillLeadMs
 controller.play(next, startAtMs = slotStart - lead)
 ```
 
-The sample app's `SyncedRunner` does this. A timed layout change cuts every layer at the one start
-time it's given.
+The sample app's `SyncedRunner` does this.
 
 ## A video's own timeline
 
 A start time given to `play` belongs to that cut. A video can instead carry its own, which keeps
-it to the shared clock wherever it plays: through `play`, `start` or a layout's `play(list)`,
-where no start time can be given:
+it to the shared clock wherever it plays, including through `play` or `start` with no start time:
 
 ```kotlin
 val wall = GaplessAsset.Video(
@@ -84,7 +75,7 @@ val wall = GaplessAsset.Video(
     durationMs = 30_000,
     timeline = GaplessTimeline(startAtMs = scheduleStart, loop = true),
 )
-manager.play(listOf(wall, ticker))   // the wall stays on the shared clock; the ticker plays freely
+manager.play(wall)   // stays on the shared clock with no start time given
 ```
 
 At any moment such a clip should be at the time since `startAtMs`, and with `loop` that time
@@ -94,8 +85,7 @@ instead of from its beginning. Give `durationMs` with `loop`, so the position ca
 before the clip's own length is known. A looping clip repeats in its own player and isn't queued
 with `reuseDecoder`.
 
-The timeline isn't part of what makes two assets the same: a layout that states a kept clip's
-timeline again keeps the clip on screen and takes the new timeline. A start time given to `play`
+The timeline isn't part of what makes two assets the same (see [`GaplessAsset`](assets.md)). A start time given to `play`
 doesn't replace a video's own timeline. `GaplessTimeline` is experimental like the rest of synced
 playback, but carries no opt-in marker.
 

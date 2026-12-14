@@ -80,21 +80,17 @@ class Scenarios {
 
     @Test fun one_decoder_images_texture() = check("one_decoder_images_texture")
 
-    @Test fun hard_cuts_texture() = check("hard_cuts_texture")
+    @Test fun players_texture() = check("players_texture")
 
-    @Test fun hard_cuts_surface() = check("hard_cuts_surface")
-
-    @Test fun layers_texture() = check("layers_texture")
-
-    @Test fun layers_surface() = check("layers_surface")
+    @Test fun players_surface() = check("players_surface")
 
     @Test fun page_video_under_texture() = check("page_video_under_texture")
 
-    @Test fun layers_budget_texture() = check("layers_budget_texture")
+    @Test fun players_budget_texture() = check("players_budget_texture")
 
-    @Test fun layers_budget_surface() = check("layers_budget_surface")
+    @Test fun players_budget_surface() = check("players_budget_surface")
 
-    @Test fun layers_reject_texture() = check("layers_reject_texture")
+    @Test fun players_reject_texture() = check("players_reject_texture")
 
     @Test fun strip_texture() = check("strip_texture")
 
@@ -145,7 +141,7 @@ class Scenarios {
 
     @Test fun page_sound_texture() = check("page_sound_texture")
 
-    @Test fun layers_pages_texture() = check("layers_pages_texture")
+    @Test fun players_pages_texture() = check("players_pages_texture")
 
     @Test fun audio_only_texture() = check("audio_only_texture")
 

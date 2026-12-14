@@ -629,21 +629,6 @@ class GaplessControllerTest {
         assertTrue(h.plays.none { it.assetId == "a" && it !== h.plays.first() })
     }
 
-    @Test
-    fun `rebuilding layer 0's players leaves the other layers playing`() = runTest {
-        val h = started(video("a"))
-        h.controller.start(ticker("t"))
-        val layer1 = commandsOf(h, 1)
-        settle()
-
-        h.controller.onPlayerDetached()
-        h.controller.onPlayerAttached()
-        settle()
-
-        assertEquals("t", h.controller.currentState(1).value?.asset?.id)
-        assertFalse(layer1.contains(PlayerCommand.Stop))
-        assertEquals("a", h.current?.id)
-    }
 
     @Test
     fun `close during a transition does not throw and ignores later calls`() = runTest {
@@ -681,7 +666,7 @@ class GaplessControllerTest {
         val h = started(video("a"))
         val a = h.plays.single()
 
-        h.controller.onDecoderLimit(a.playbackId, limit = 1, rejected = true)
+        h.controller.onDecoderLimit(a.playbackId, limit = 1)
         h.controller.onPlaybackError("No video decoder is free")
         runCurrent()
 
@@ -689,7 +674,6 @@ class GaplessControllerTest {
         assertEquals("a", limit.asset.id)
         assertEquals(a.playbackId, limit.playbackId)
         assertEquals(1, limit.maxVideoDecoders)
-        assertTrue(limit.rejected)
         assertEquals("a", h.eventsOf<GaplessEvent.PlaybackError>().single().asset.id)
         assertNull(h.current)
     }
@@ -895,23 +879,12 @@ class GaplessControllerTest {
         assertEquals(10_300L, (h.lastPrepared() as PlaybackItem.Video).startPositionMs)
     }
 
-    @Test
-    fun `a layout that changes only a kept video's start position keeps it playing`() = runTest {
-        val a = video("a")
-        val h = started(a)
-        val prepares = h.prepares.size
-
-        h.controller.play(listOf(a.copy(startPositionMs = 5_000L)))
-        settle()
-
-        assertEquals(prepares, h.prepares.size)
-    }
 
     @Test
     fun `the position read is the video on screen's, with its asset`() = runTest {
         val a = video("a")
         val h = started(a)
-        val id = h.controller.currentState(0).value!!.playbackId
+        val id = h.controller.currentState.value!!.playbackId
         h.controller.positionProvider = { id to 12_345L }
 
         val position = h.controller.videoPosition()
@@ -926,7 +899,6 @@ class GaplessControllerTest {
 
         h.controller.positionProvider = { UUID.randomUUID() to 1_000L }
         assertNull(h.controller.videoPosition())
-        assertNull(h.controller.videoPosition(layer = 3))
     }
 
     @Test
@@ -977,18 +949,6 @@ class GaplessControllerTest {
         assertSame(clock, item.timeline?.clock)
     }
 
-    @Test
-    fun `a video with its own timeline is kept to it in a layout`() = runTest {
-        val h = Harness(this, clock = GaplessClock { 50_000L })
-        runCurrent()
-        h.controller.start(video("a"))
-        settle()
-
-        h.controller.play(listOf(timed("b", startAtMs = 49_000L)))
-        settle()
-
-        assertEquals(49_000L, (h.plays.last() as PlaybackItem.Video).timeline?.startAtMs)
-    }
 
     @Test
     fun `a start time given to play doesn't replace a video's own timeline`() = runTest {
@@ -1043,23 +1003,6 @@ class GaplessControllerTest {
         assertNull((h.lastPrepared() as PlaybackItem.Video).startPositionMs)
     }
 
-    @Test
-    fun `a layout that states a kept video's timeline again keeps it and takes the new timeline`() = runTest {
-        val h = Harness(this, clock = GaplessClock { 50_000L })
-        runCurrent()
-        h.controller.start(timed("a", startAtMs = 49_000L))
-        settle()
-        val prepares = h.prepares.size
-        val shown = h.plays.last() as PlaybackItem.Video
-
-        h.controller.play(listOf(timed("a", startAtMs = 45_000L, loop = true)))
-        settle()
-
-        assertEquals(prepares, h.prepares.size, "not loaded again")
-        assertSame(shown, h.plays.last())
-        assertEquals(45_000L, shown.timeline?.startAtMs)
-        assertTrue(shown.timeline?.loop == true)
-    }
 
     @Test
     fun `a play called while another waits for its start time replaces it`() = runTest {
@@ -1249,243 +1192,14 @@ class GaplessControllerTest {
 
     // Layers
 
-    /** The commands sent to [layer]'s slots, collected from when this is called. */
-    private fun TestScope.commandsOf(h: Harness, layer: Int): MutableList<PlayerCommand> {
-        val child = h.controller.layers.value.getValue(layer)
-        val out = mutableListOf<PlayerCommand>()
-        child.isReadyProvider = { true }
-        backgroundScope.launch {
-            child.commands.collect {
-                out += it
-                if (it is PlayerCommand.Play) child.onShown(it.item.playbackId, null)
-            }
-        }
-        return out
-    }
 
-    private fun ticker(id: String) =
-        GaplessAsset.Image(id = id, uri = "file:///$id.png", layer = 1, placement = GaplessPlacement(y = 0.8f, height = 0.2f))
 
-    @Test
-    fun `an asset in another layer plays beside the one on screen`() = runTest {
-        val h = started(video("a"))
-        val playsBefore = h.plays.size
 
-        h.controller.start(ticker("t"))
-        val layer1 = commandsOf(h, 1)
-        settle()
 
-        // Layer 0 was sent nothing and still shows its clip.
-        assertEquals(playsBefore, h.plays.size)
-        assertEquals("a", h.current?.id)
-        assertEquals("t", h.controller.currentState(1).value?.asset?.id)
-        val played = layer1.filterIsInstance<PlayerCommand.Play>().single().item as PlaybackItem.Image
-        assertEquals(GaplessPlacement(y = 0.8f, height = 0.2f), played.framing.placement)
-        // Its events come through the one controller.
-        assertEquals(listOf("a", "t"), h.eventsOf<GaplessEvent.Started>().map { it.asset.id })
-    }
 
-    @Test
-    fun `each layer has its own next asset`() = runTest {
-        val h = started(video("a"))
-        h.controller.start(ticker("t1"))
-        val layer1 = commandsOf(h, 1)
-        settle()
 
-        h.controller.prepareNext(video("b"))
-        h.controller.prepareNext(ticker("t2"))
-        settle()
-        h.controller.play(ticker("t2"))
-        settle()
 
-        // The ticker's cut left layer 0's staged clip alone.
-        assertEquals("a", h.current?.id)
-        assertEquals("t2", h.controller.currentState(1).value?.asset?.id)
-        assertEquals(1, layer1.filterIsInstance<PlayerCommand.Prepare>().count { it.item.assetId == "t2" })
-        assertEquals("b", h.lastPrepared().assetId)
-    }
 
-    @Test
-    fun `stopping one layer leaves the others playing`() = runTest {
-        val h = started(video("a"))
-        h.controller.start(ticker("t"))
-        val layer1 = commandsOf(h, 1)
-        settle()
-
-        h.controller.stop(1)
-        settle()
-
-        assertEquals(PlayerCommand.Stop, layer1.last())
-        assertNull(h.controller.currentState(1).value)
-        assertEquals("a", h.current?.id)
-        assertFalse(h.commands.contains(PlayerCommand.Stop))
-    }
-
-    @Test
-    fun `stop stops every layer`() = runTest {
-        val h = started(video("a"))
-        h.controller.start(ticker("t"))
-        val layer1 = commandsOf(h, 1)
-        settle()
-
-        h.controller.stop()
-        settle()
-
-        assertEquals(PlayerCommand.Stop, h.commands.last())
-        assertEquals(PlayerCommand.Stop, layer1.last())
-        assertNull(h.current)
-        assertNull(h.controller.currentState(1).value)
-    }
-
-    // Layouts
-
-    private val leftHalf = GaplessPlacement(width = 0.5f)
-
-    @Test
-    fun `a layout cuts every layer together once all of it is ready`() = runTest {
-        val h = started(video("a"))
-        h.controller.start(ticker("t"))
-        val layer1 = commandsOf(h, 1)
-        settle()
-        val b = video("b")
-        val t2 = ticker("t2")
-
-        h.controller.play(listOf(b, t2))
-        advanceTimeBy(1_000)
-        runCurrent()
-
-        // The ticker could be shown, but the clip in layer 0 isn't ready, so neither has cut.
-        assertEquals("b", h.lastPrepared().assetId)
-        assertEquals("a", h.current?.id)
-        assertEquals("t", h.controller.currentState(1).value?.asset?.id)
-
-        h.ready += h.lastPrepared().playbackId
-        advanceTimeBy(100)
-        runCurrent()
-
-        assertEquals("b", h.current?.id)
-        assertEquals("t2", h.controller.currentState(1).value?.asset?.id)
-        assertEquals("t2", layer1.filterIsInstance<PlayerCommand.Play>().last().item.assetId)
-    }
-
-    /** A layout of [a] in layer 0 with a ticker in layer 1, on a test-time clock, staged and ready. */
-    private fun TestScope.timedLayoutHarness(): Pair<Harness, MutableList<PlayerCommand>> {
-        val h = Harness(this, clock = GaplessClock { testScheduler.currentTime })
-        runCurrent()
-        h.controller.start(video("a"))
-        settle()
-        h.controller.start(ticker("t"))
-        val layer1 = commandsOf(h, 1)
-        settle()
-        return h to layer1
-    }
-
-    @Test
-    fun `a timed layout cuts nothing before its start time, then every layer`() = runTest {
-        val (h, layer1) = timedLayoutHarness()
-        val due = testScheduler.currentTime + 30_000L
-
-        h.controller.play(listOf(video("b"), ticker("t2")), startAtMs = due)
-        runCurrent()
-        h.ready += h.lastPrepared().playbackId
-        advanceTimeBy(29_990L)
-        runCurrent()
-        assertEquals("a", h.current?.id, "past readyTimeoutMs but before its start")
-        assertEquals("t", h.controller.currentState(1).value?.asset?.id)
-
-        advanceTimeBy(20L)
-        runCurrent()
-        assertEquals("b", h.current?.id)
-        assertEquals("t2", h.controller.currentState(1).value?.asset?.id)
-        assertEquals("t2", layer1.filterIsInstance<PlayerCommand.Play>().last().item.assetId)
-    }
-
-    @Test
-    fun `a video cut by a timed layout is kept on that timeline`() = runTest {
-        val (h, _) = timedLayoutHarness()
-        val due = testScheduler.currentTime + 2_000L
-
-        h.controller.play(listOf(video("b"), ticker("t2")), startAtMs = due)
-        runCurrent()
-        h.ready += h.lastPrepared().playbackId
-        advanceTimeBy(2_100L)
-        runCurrent()
-
-        assertEquals(due, (h.plays.last() as PlaybackItem.Video).timeline?.startAtMs)
-    }
-
-    @Test
-    fun `a timed layout leaves a layer alone that was played on in the meantime`() = runTest {
-        val (h, _) = timedLayoutHarness()
-        val due = testScheduler.currentTime + 5_000L
-
-        h.controller.play(listOf(video("b"), ticker("t2")), startAtMs = due)
-        runCurrent()
-        h.ready += h.lastPrepared().playbackId
-        advanceTimeBy(1_000L)
-        h.controller.play(ticker("t3"))
-        advanceTimeBy(5_000L)
-        runCurrent()
-
-        assertEquals("b", h.current?.id)
-        assertEquals("t3", h.controller.currentState(1).value?.asset?.id)
-    }
-
-    @Test
-    fun `a timed layout clears the layers it leaves out at its start time`() = runTest {
-        val (h, _) = timedLayoutHarness()
-        val due = testScheduler.currentTime + 3_000L
-
-        h.controller.play(listOf(video("b")), startAtMs = due)
-        runCurrent()
-        h.ready += h.lastPrepared().playbackId
-        advanceTimeBy(2_900L)
-        runCurrent()
-        assertEquals("t", h.controller.currentState(1).value?.asset?.id)
-
-        advanceTimeBy(200L)
-        runCurrent()
-        assertNull(h.controller.currentState(1).value)
-    }
-
-    @Test
-    fun `a layout cuts after the timeout with what it has`() = runTest {
-        val h = started(video("a"))
-
-        h.controller.play(listOf(video("b")))
-        settle()
-
-        assertEquals("b", h.current?.id)
-    }
-
-    @Test
-    fun `a layer left out of a layout is cleared at the cut`() = runTest {
-        val h = started(video("a"))
-        h.controller.start(ticker("t"))
-        val layer1 = commandsOf(h, 1)
-        settle()
-
-        h.controller.play(listOf(video("b")))
-        settle()
-
-        assertEquals("b", h.current?.id)
-        assertEquals(PlayerCommand.Stop, layer1.last())
-        assertNull(h.controller.currentState(1).value)
-    }
-
-    @Test
-    fun `an asset that is unchanged in a layout keeps playing`() = runTest {
-        val a = video("a")
-        val h = started(a)
-        val playsBefore = h.plays.size
-
-        h.controller.play(listOf(a))
-        settle()
-
-        assertEquals(playsBefore, h.plays.size)
-        assertEquals(1, h.eventsOf<GaplessEvent.Started>().size)
-        assertTrue(h.eventsOf<GaplessEvent.Ended>().isEmpty())
-    }
 
     // App content and TV inputs
 
@@ -1502,68 +1216,10 @@ class GaplessControllerTest {
         assertEquals("clock", h.current?.id)
     }
 
-    @Test
-    fun `the same app content in a layout keeps playing`() = runTest {
-        val clock = GaplessAsset.Content("clock", content = {})
-        val h = started(clock)
-        val playsBefore = h.plays.size
 
-        h.controller.play(listOf(clock))
-        settle()
 
-        assertEquals(playsBefore, h.plays.size)
-        assertEquals(1, h.eventsOf<GaplessEvent.Started>().size)
-    }
 
-    @Test
-    fun `app content built afresh under the same id keeps playing`() = runTest {
-        val h = started(GaplessAsset.Content("clock", content = {}))
-        val playsBefore = h.plays.size
 
-        h.controller.play(listOf(GaplessAsset.Content("clock", content = {})))
-        settle()
-
-        assertEquals(playsBefore, h.plays.size)
-        assertEquals(1, h.eventsOf<GaplessEvent.Started>().size)
-    }
-
-    @Test
-    fun `app content with a new revision is cut to`() = runTest {
-        val h = started(GaplessAsset.Content("clock", content = {}))
-        val playsBefore = h.plays.size
-
-        h.controller.play(listOf(GaplessAsset.Content("clock", content = {}, revision = 1)))
-        settle()
-
-        assertEquals(playsBefore + 1, h.plays.size)
-        assertEquals(1, h.current?.revision)
-    }
-
-    @Test
-    fun `an asset with a new revision in a layout is loaded again and cut to`() = runTest {
-        val a = video("a")
-        val h = started(a)
-        val playsBefore = h.plays.size
-
-        h.controller.play(listOf(a.copy(revision = 1)))
-        settle()
-
-        assertEquals(playsBefore + 1, h.plays.size)
-        assertEquals(1, h.current?.revision)
-        assertEquals(2, h.eventsOf<GaplessEvent.Started>().size)
-    }
-
-    @Test
-    fun `an asset with new request headers in a layout is loaded again, so it has them`() = runTest {
-        val a = video("a")
-        val h = started(a)
-        val playsBefore = h.plays.size
-
-        h.controller.play(listOf(a.copy(requestHeaders = mapOf("Authorization" to "Bearer new"))))
-        settle()
-
-        assertEquals(playsBefore + 1, h.plays.size)
-    }
 
     @Test
     fun `playing an asset under a staged id but with a new uri loads the new one`() = runTest {
@@ -1605,17 +1261,6 @@ class GaplessControllerTest {
         assertEquals(place, item.framing.placement)
     }
 
-    @Test
-    fun `the same TV input in a layout keeps playing`() = runTest {
-        val tv = GaplessAsset.Input("tv", inputId = "hdmi2")
-        val h = started(tv)
-        val playsBefore = h.plays.size
-
-        h.controller.play(listOf(tv))
-        settle()
-
-        assertEquals(playsBefore, h.plays.size)
-    }
 
     @Test
     fun `a TV input with a volume out of range is rejected`() = runTest {
@@ -1624,24 +1269,6 @@ class GaplessControllerTest {
         assertThrows<IllegalArgumentException> { controller.play(GaplessAsset.Input("tv", inputId = "")) }
     }
 
-    @Test
-    fun `staging a layout leaves alone an asset already on screen unchanged`() = runTest {
-        val a = video("a")
-        val h = started(a)
-        val preparesBefore = h.prepares.size
-        val preloadingBefore = h.eventsOf<GaplessEvent.Preloading>().size
-
-        h.controller.prepareNext(listOf(a, GaplessAsset.Image("corner", "file:///corner.png", layer = 1)))
-        runCurrent()
-
-        assertEquals(preparesBefore, h.prepares.size, "the clip on screen isn't staged again")
-        val preloading = h.eventsOf<GaplessEvent.Preloading>().drop(preloadingBefore).map { it.asset.id }
-        assertEquals(listOf("corner"), preloading)
-
-        h.controller.play(listOf(a, GaplessAsset.Image("corner", "file:///corner.png", layer = 1)))
-        settle()
-        assertEquals(1, h.eventsOf<GaplessEvent.Started>().count { it.asset.id == "a" }, "the clip kept playing")
-    }
 
     // Cut ids
 
@@ -1682,24 +1309,6 @@ class GaplessControllerTest {
         assertEquals(cut, h.eventsOf<GaplessEvent.Started>().last().cutId)
     }
 
-    @Test
-    fun `every layer cut by one play of a list has its cut id`() = runTest {
-        val h = started(video("a"))
-        h.controller.start(ticker("t"))
-        commandsOf(h, 1)
-        settle()
-        val startedBefore = h.eventsOf<GaplessEvent.Started>().size
-
-        val cut = h.controller.play(listOf(video("b"), ticker("t2")))
-        runCurrent()
-        h.ready += h.prepares.last().playbackId
-        settle()
-
-        val started = h.eventsOf<GaplessEvent.Started>().drop(startedBefore)
-        assertEquals(setOf("b", "t2"), started.map { it.asset.id }.toSet())
-        assertTrue(started.all { it.cutId == cut }, "both layers carry the cut id: $started")
-        assertTrue(h.eventsOf<GaplessEvent.Ended>().all { it.cutId == cut })
-    }
 
     @Test
     fun `a play waiting on an asset that fails to load reports the failure with its cut id`() = runTest {
@@ -1793,16 +1402,6 @@ class GaplessControllerTest {
         assertTrue(h.eventsOf<GaplessEvent.Ready>().isEmpty())
     }
 
-    @Test
-    fun `an asset a layout keeps on screen is ready at once`() = runTest {
-        val a = video("a")
-        val h = started(a)
-
-        h.controller.prepareNext(listOf(a, ticker("t")))
-        runCurrent()
-
-        assertEquals(listOf("a"), h.eventsOf<GaplessEvent.Ready>().map { it.asset.id })
-    }
 
     @Test
     fun `staging the asset on screen on its own stages it again, to loop it`() = runTest {
@@ -1816,92 +1415,9 @@ class GaplessControllerTest {
         assertEquals(preparesBefore + 1, h.prepares.size)
     }
 
-    @Test
-    fun `an asset given a new place in a layout is loaded again and cut to`() = runTest {
-        val a = video("a")
-        val h = started(a)
-        val playsBefore = h.plays.size
-        val playbackId = h.controller.currentState.value?.playbackId
 
-        h.controller.play(listOf(a.copy(placement = leftHalf)))
-        settle()
 
-        assertEquals(playsBefore + 1, h.plays.size)
-        assertEquals(leftHalf, h.current?.placement)
-        assertTrue(h.controller.currentState.value?.playbackId != playbackId)
-        assertEquals(2, h.eventsOf<GaplessEvent.Started>().size)
-    }
 
-    @Test
-    fun `an asset changed in more than its place is cut to`() = runTest {
-        val a = video("a")
-        val h = started(a)
-        val playsBefore = h.plays.size
 
-        h.controller.play(listOf(a.copy(volume = 1f)))
-        settle()
 
-        assertEquals(playsBefore + 1, h.plays.size)
-    }
-
-    @Test
-    fun `a layout asset that fails to load leaves its layer empty`() = runTest {
-        val h = started(video("a"))
-
-        h.controller.play(listOf(video("b")))
-        runCurrent()
-        h.controller.onPreloadError("b", "no such file")
-        advanceTimeBy(100)
-        runCurrent()
-
-        assertEquals("b", h.eventsOf<GaplessEvent.PreloadError>().single().asset.id)
-        assertEquals(PlayerCommand.Stop, h.commands.last())
-        assertNull(h.current)
-    }
-
-    @Test
-    fun `a layout needs each asset in its own layer`() = runTest {
-        val h = started(video("a"))
-        assertThrows<IllegalArgumentException> { h.controller.play(listOf(video("b"), video("c"))) }
-        assertThrows<IllegalArgumentException> { h.controller.prepareNext(listOf(ticker("t"), ticker("u"))) }
-    }
-
-    @Test
-    fun `a prepared layout cuts at once`() = runTest {
-        val h = started(video("a"))
-        val next = listOf(video("b"), ticker("t"))
-
-        h.controller.prepareNext(next)
-        runCurrent()
-        val layer1 = commandsOf(h, 1)
-        h.ready += h.lastPrepared().playbackId
-        settle()
-        h.controller.play(next)
-        advanceTimeBy(100)
-        runCurrent()
-
-        assertEquals("b", h.current?.id)
-        assertEquals("t", h.controller.currentState(1).value?.asset?.id)
-        assertEquals(1, layer1.filterIsInstance<PlayerCommand.Prepare>().size)
-    }
-
-    @Test
-    fun `a prepareNext during a layout's wait is staged after its cut`() = runTest {
-        val h = started(video("a"))
-
-        h.controller.play(listOf(video("b")))
-        runCurrent()
-        h.controller.prepareNext(video("c"))
-        runCurrent()
-
-        // Not yet: it would load over the clip the layout is waiting for.
-        assertEquals("b", h.lastPrepared().assetId)
-
-        h.ready += h.lastPrepared().playbackId
-        advanceTimeBy(100)
-        runCurrent()
-
-        assertEquals("b", h.current?.id)
-        assertEquals("c", h.lastPrepared().assetId)
-    }
 }

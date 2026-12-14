@@ -1,6 +1,6 @@
 # Building a signage player with gapless
 
-These pages are for people, and AI agents, building a digital signage player on top of gapless. Working on the library itself? See [docs/development](../development/README.md). The README is the API reference; this is what we've learned from running the library on real TVs, sticks and boxes about how to use it well. Each page states what was measured and on what, so you can tell a rule from an observation.
+These pages are for people, and AI agents, building a digital signage player on top of gapless. Working on the library itself? See [docs/development](../development/README.md). The API reference is in [docs/reference](../reference/README.md); this is what we've learned from running the library on real TVs, sticks and boxes about how to use it well. Each page states what was measured and on what, so you can tell a rule from an observation.
 
 - [What gapless does, and what your player does](responsibilities.md): where the line between library and app sits, and why.
 - [Choosing a configuration](configuration.md): TextureView or SurfaceView, decoder limits, hard cuts, decoder reuse, with a starting config for each kind of device.
@@ -18,5 +18,6 @@ These pages are for people, and AI agents, building a digital signage player on 
 - Listen to `GaplessEvent`. A `PlaybackError` means skip the asset. A `Recovered` means the library fixed something on its own, and repeated ones on a device are your cue to change its config.
 - Encode for the weakest screen you ship to: 1080p, H.264 or HEVC, 30 or 60 fps. Keep 4K for devices you've tested with 4K.
 - Encode every clip alike and turn on `reuseDecoder`. Clips then follow each other on one decoder, which gives the cleanest cuts on every device, and turns hard cuts into clean ones on devices that need them.
+- For several things on screen at once, use a controller and a `GaplessPlayer` for each, laid out with Compose, and give every player the same `GaplessDecoders` so they share the device's decoders. See [split screen](../split-screen.md).
 - Decide memory, device and content policy in your app. The library will play what it's given, and tell you what happened.
 - Before shipping on a new device model, run the device scenarios on it.

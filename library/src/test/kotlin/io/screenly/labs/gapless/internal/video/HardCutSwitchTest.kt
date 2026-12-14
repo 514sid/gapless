@@ -15,23 +15,12 @@ class HardCutSwitchTest {
 
     @Test
     fun `it is off until the device shows it can't run two decoders`() {
-        assertFalse(HardCutSwitch(always = false).on)
-    }
-
-    @Test
-    fun `asked for by the config, nothing turns it off`() {
-        val switch = HardCutSwitch(always = true)
-
-        switch.onStagedDecoderFailed(clip)
-        assertFalse("no trial is started", switch.isOnTrial(clip))
-        switch.reset()
-
-        assertTrue(switch.on)
+        assertFalse(HardCutSwitch().on)
     }
 
     @Test
     fun `a staged clip that fails to open its decoder puts the switch on trial`() {
-        val switch = HardCutSwitch(always = false)
+        val switch = HardCutSwitch()
 
         switch.onStagedDecoderFailed(clip)
 
@@ -43,7 +32,7 @@ class HardCutSwitchTest {
 
     @Test
     fun `the parked clip drawing at its cut confirms the switch`() {
-        val switch = HardCutSwitch(always = false)
+        val switch = HardCutSwitch()
         switch.onStagedDecoderFailed(clip)
 
         switch.onParkedClipDrew(clip)
@@ -56,7 +45,7 @@ class HardCutSwitchTest {
 
     @Test
     fun `another clip drawing confirms nothing`() {
-        val switch = HardCutSwitch(always = false)
+        val switch = HardCutSwitch()
         switch.onStagedDecoderFailed(clip)
 
         switch.onParkedClipDrew(UUID.randomUUID())
@@ -66,7 +55,7 @@ class HardCutSwitchTest {
 
     @Test
     fun `ending the trial goes back to seamless cuts`() {
-        val switch = HardCutSwitch(always = false)
+        val switch = HardCutSwitch()
         switch.onStagedDecoderFailed(clip)
 
         switch.endTrial("the clip was at fault")
@@ -77,7 +66,7 @@ class HardCutSwitchTest {
 
     @Test
     fun `a clear drops a switch that is still on trial`() {
-        val switch = HardCutSwitch(always = false)
+        val switch = HardCutSwitch()
         switch.onStagedDecoderFailed(clip)
 
         switch.reset()

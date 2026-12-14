@@ -18,7 +18,7 @@ Don't run two tests on one device at once, and don't start a test on a device an
 
 ## Which test
 
-Start with the device scenarios (see `docs/device-scenarios.md`). They play every mode (two decoders or one reused, TextureView and SurfaceView, hard cuts, triggered cuts, two layers, 4K, sound, config changes, broken files), measure every cut and clip frame by frame, and compare the numbers with the device's saved baseline. Run the quick set after any change to the library, all of them before a release and on any new device. Save a baseline (`--save-baseline`) on a device that has none, once a run on a known good commit passes. Baselines stay on this computer and are never committed. When a device passes everything for the first time, offer to publish its page (`--publish`, written to `docs/devices/`) and add it to `docs/devices/README.md`; don't publish unasked.
+Start with the device scenarios (see `docs/device-scenarios.md`). They play every mode (two decoders or one reused, TextureView and SurfaceView, hard cuts, triggered cuts, two players, 4K, sound, config changes, broken files), measure every cut and clip frame by frame, and compare the numbers with the device's saved baseline. Run the quick set after any change to the library, all of them before a release and on any new device. Save a baseline (`--save-baseline`) on a device that has none, once a run on a known good commit passes. Baselines stay on this computer and are never committed. When a device passes everything for the first time, offer to publish its page (`--publish`, written to `docs/devices/`) and add it to `docs/devices/README.md`; don't publish unasked.
 
 The on-device tests in `library/src/androidTest` (`docs/device-tests.md`) are a two-minute pass or fail on whether clips start, end and survive a rebuild, with no numbers.
 
@@ -27,7 +27,7 @@ The on-device tests in `library/src/androidTest` (`docs/device-tests.md`) are a 
 | Scenarios, quick | 4 min | Do seamless cuts, images and pages between videos, a reused decoder and 4K still work, and as well as before? | `devicetest/run.py --quick` |
 | Scenarios | 40 min | The same for every mode, recovery from the background, recreation and low memory, with frame-level numbers against the baseline | `devicetest/run.py` |
 | Quick | 6 min | Does the library play on this device at all, on textures and on surfaces? | `samples/check/check.sh quick` |
-| Normal | 30 min | Does every mode work: sound, a cut a second, two layers, a decoder limit, layout changes? | `samples/check/check.sh normal` |
+| Normal | 30 min | Does every mode work: sound, a cut a second, two players, a decoder limit, layout changes? | `samples/check/check.sh normal` |
 | Soak | 8 to 24 h | Does it hold up: leaks, restarts, kills, errors that only show after hours? | `samples/soak/soak.sh 8` |
 | Sync | 2 min a run | How far apart are two devices playing one playlist in step? | `samples/check/sync.sh <leader> <follower>` |
 | Recording | 30 s | What does a cut look like, frame by frame? | `samples/check/record.sh` |
@@ -49,9 +49,9 @@ The normal test runs those two for longer and adds:
 
 - `sound`: the audio playlist with sound on, which changes audio codec and sample rate at every cut
 - `fast-cuts` and `fast-cuts-surface`: one-second clips back to back
-- `layers`: two layers side by side, each with its own schedule
-- `layers-surface`: two layers on SurfaceViews sharing two decoders (`--ei decoders 2`)
-- `layouts`: four whole-screen layouts switched every 3 seconds
+- `players`: two players side by side, each with its own controller and schedule (`--ei players 2`)
+- `players-surface`: two players on SurfaceViews sharing two decoders (`--ei decoders 2`)
+- `layouts`: six whole-screen layouts on two stacked players, switched every 3 seconds
 
 The soak playlist is a two-minute loop of every codec, frame rate and image type, a web page, one-second clips and three broken assets. Errors on the broken assets are expected and aren't counted.
 
@@ -64,9 +64,9 @@ A warning is something the device may simply not manage. Report it, and say what
 - No decoder for an asset: the chip can't decode that codec at that size (AV1 is the usual one). The hardware decides this, and the library reports the clip and moves on. Say which codecs the device lacks.
 - Hard cuts: the device can't run two video decoders at once, so each cut between videos shows the last frame for a moment while the next clip's decoder opens. Common on low-end TVs.
 - Late cuts: the 95th percentile hold is over 500 ms. Check whether it comes with hard cuts.
-- Clips over the decoder limit, or a staged clip losing its decoder to the other layer: expected with two layers on a device with few decoders. `--ei decoders N` should match what the device has.
+- Clips over the decoder limit, or a staged clip losing its decoder to the other player: expected with two players on a device with few decoders. `--ei decoders N` should match what the device has.
 - The hardware video plane closed (MediaTek TVs, SurfaceView only): each close can be a black blink. See `docs/surfaceview-cuts.md`, and make a recording.
-- Killed for low memory counts as a failure, but check free memory in `summary.md` first: on a device with under 1 GB the cause may be the scenario, not a leak. Two layers with web pages is the heaviest.
+- Killed for low memory counts as a failure, but check free memory in `summary.md` first: on a device with under 1 GB the cause may be the scenario, not a leak. Two players with web pages is the heaviest.
 
 The hold at a cut is how long after a clip's scheduled end the next asset began. Compare `texture` with `surface` on the same device: that difference is what tells an integrator which video path to use.
 
@@ -94,7 +94,7 @@ It writes `soak-<date>/summary.md`. In a long run look at:
 samples/check/sync.sh <leader serial> <follower serial> 90 --es playlist mixed --ef volume 0
 ```
 
-Both devices play the same playlist against a shared clock. The script prints, for every kind of asset, how late each device was against the schedule and how far apart the two were, and writes the logs into `sync-<date>/`. Run it once muted on TextureViews as the baseline, then change one thing at a time: `--ef volume 1`, `--ez surface true`, `--ei layers 2`.
+Both devices play the same playlist against a shared clock. The script prints, for every kind of asset, how late each device was against the schedule and how far apart the two were, and writes the logs into `sync-<date>/`. Run it once muted on TextureViews as the baseline, then change one thing at a time: `--ef volume 1`, `--ez surface true`, `--ei players 2`.
 
 Reference figures from a TCL TV (MediaTek, Android 14, 2 decoders) leading a Fire TV Stick 4K, on six-second clips:
 
@@ -105,7 +105,7 @@ Reference figures from a TCL TV (MediaTek, Android 14, 2 decoders) leading a Fir
 | SurfaceView, muted | 27 ms | 107 ms |
 | SurfaceView, sound | 168 ms | 206 ms |
 
-Clips with sound start 150 to 365 ms late and catch up at 5% speed at most, so they stay behind for most of a short clip. That is known. With two layers, pass `--ei decoders N` for the device's real decoder count, or every cut to a video becomes a hard cut that starts late and then seeks.
+Clips with sound start 150 to 365 ms late and catch up at 5% speed at most, so they stay behind for most of a short clip. That is known. With two players, pass `--ei decoders N` for the device's real decoder count, or every cut to a video becomes a hard cut that starts late and then seeks.
 
 ## Recording a cut
 
@@ -113,7 +113,7 @@ Clips with sound start 150 to 365 ms late and catch up at 5% speed at most, so t
 samples/check/record.sh 30
 ```
 
-Records the screen of an app that is already playing and writes one strip of twelve frames per cut. Read the strips with the Read tool and look for a black frame, the previous clip's frame at the new clip's size, or a frame filling the whole layer when the clip shouldn't. It then scans every frame for green or black and lists the times of any it finds; a decoder can show a frame of bright green at a cut on some chips. Scene detection misses cuts between clips that look alike, but the scan covers every frame. To check hard cuts, launch with `--ei decoders 1`.
+Records the screen of an app that is already playing and writes one strip of twelve frames per cut. Read the strips with the Read tool and look for a black frame, the previous clip's frame at the new clip's size, or a frame filling the whole player when the clip shouldn't. It then scans every frame for green or black and lists the times of any it finds; a decoder can show a frame of bright green at a cut on some chips. Scene detection misses cuts between clips that look alike, but the scan covers every frame. To check hard cuts, launch with `--ei decoders 1`.
 
 Launch the app in the mode under test first, with `--ez clock true` so each frame shows the time.
 

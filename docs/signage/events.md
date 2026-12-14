@@ -18,7 +18,7 @@
 
 ## A device that keeps recovering
 
-`Recovered` has a `cause` (`Stall`, `Decoder`, `LiveRejoin` or `Error`), an `attempt` count, and `otherDecoderOpen`, which says whether the layer had a second decoder open at the time, usually for the next clip staged behind it.
+`Recovered` has a `cause` (`Stall`, `Decoder`, `LiveRejoin` or `Error`), an `attempt` count, and `otherDecoderOpen`, which says whether the player had a second decoder open at the time, usually for the next clip staged behind it.
 
 `Decoder` faults with `otherDecoderOpen` set, coming again and again, mean the device can't run two decoders together. The library switches to hard cuts on its own only when the second decoder won't open or draws nothing. For anything subtler, the decision is the app's, and the app can remember it:
 
@@ -30,15 +30,16 @@ controller.events.collect { event ->
         event.cause == GaplessEvent.Recovered.Cause.Decoder &&
         event.otherDecoderOpen
     ) {
-        if (++decoderFaults >= 3 && !videoConfig.hardCuts) {
-            videoConfig = videoConfig.copy(hardCuts = true)
+        if (++decoderFaults >= 3 && decoders.maxVideoDecoders != videoPlayers) {
+            // One decoder per player of video: no clip is staged on a second one.
+            decoders.maxVideoDecoders = videoPlayers
             prefs.edit().putBoolean("hardCuts", true).apply()
         }
     }
 }
 ```
 
-`hardCuts` applies to a running player, so playback doesn't restart. Read the saved value when building the config on the next start. Store it per device model too, if you run a fleet, and new units of that model can start with it.
+`decoders` is the `GaplessDecoders` given to every `GaplessPlayer` on the screen, and `videoPlayers` the number of those that play video, 1 for a full-screen one. A new `maxVideoDecoders` applies from the next clip, so playback doesn't restart. Read the saved value when creating the `GaplessDecoders` on the next start. Store it per device model too, if you run a fleet, and new units of that model can start with it.
 
 `attempt` 0 is a switch the library made itself (to hard cuts), not a retry.
 
@@ -50,15 +51,15 @@ A `PlaybackError` that comes on every loop for the same asset is the file or the
 
 The library doesn't react to memory pressure. The cheapest things to give up are, in order:
 
-1. Staging decoders: set `hardCuts = true`. The next clip is still opened and buffered, but its decoder opens at the cut.
+1. Staging decoders: set `maxVideoDecoders` to the number of players that play video. The next clip is still opened and buffered, but its decoder opens at the cut.
 2. Staging at all: stop calling `prepareNext()`. Each asset loads at its cut, and starts later.
-3. A layer: stop playing video or pages in it.
+3. A player: stop playing video or pages in it, or take it off the screen.
 
 ```kotlin
 override fun onTrimMemory(level: Int) {
     super.onTrimMemory(level)
     if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
-        videoConfig = videoConfig.copy(hardCuts = true)
+        decoders.maxVideoDecoders = videoPlayers
     }
 }
 ```
@@ -67,4 +68,4 @@ Judge "low" per device. A TV with about 1 GB of memory ran all the scenarios wit
 
 ## Proof of play
 
-`Started` is sent when the first frame is on screen, not when the asset was asked for, and carries the playback id that the later events for the same play share. Record `Started` and the `Ended` with the same playback id, and you have when the asset was on screen. One caveat: if the player can't confirm the first frame within `readyTimeoutMs` of the cut, `Started` is sent anyway, so a `Started` followed closely by a `PlaybackError` for the same playback id may not have shown anything. Time slots from `Started.timestamp`, not from when you called `play()`, so a slow start doesn't cut the end off the clip. To tie a `Started` to the call that caused it, compare its `cutId` with what `play()` returned; all layers of one layout change share it.
+`Started` is sent when the first frame is on screen, not when the asset was asked for, and carries the playback id that the later events for the same play share. Record `Started` and the `Ended` with the same playback id, and you have when the asset was on screen. One caveat: if the player can't confirm the first frame within `readyTimeoutMs` of the cut, `Started` is sent anyway, so a `Started` followed closely by a `PlaybackError` for the same playback id may not have shown anything. Time slots from `Started.timestamp`, not from when you called `play()`, so a slow start doesn't cut the end off the clip. To tie a `Started` to the call that caused it, compare its `cutId` with what `play()` returned.

@@ -7,30 +7,20 @@ import java.util.UUID
  * Decides whether cuts between videos are hard cuts, where the next clip opens its decoder only
  * once the outgoing one has let go of its own.
  *
- * That is so from the start when the config asks for it, and nothing then turns it off. Otherwise
- * it is switched on when a staged clip's decoder fails to open beside a playing one, since the
- * clip can't be staged any other way. The switch is on trial until that clip draws at its cut. If
+ * It is switched on when a staged clip's decoder fails to open beside a playing one, since the
+ * clip can't be staged any other way. An app that wants hard cuts from the start sets
+ * GaplessDecoders.maxVideoDecoders to the number of players that play video instead. The switch
+ * is on trial until that clip draws at its cut. If
  * its decoder still fails with the other slot empty, the clip was at fault and seamless cuts
  * resume.
  *
  * Other signs that a device struggles with two decoders, such as the playing clip losing its own,
  * are reported to the app (GaplessEvent.Recovered), which decides whether to ask for hard cuts.
  */
-internal class HardCutSwitch(private var always: Boolean) {
+internal class HardCutSwitch {
     /** Cuts are hard cuts. */
-    var on = always
+    var on = false
         private set
-
-    /**
-     * The config asks for hard cuts, or no longer does. Switched off, cuts are seamless again
-     * until the device turns the switch on itself.
-     */
-    fun setAlways(always: Boolean) {
-        if (always == this.always) return
-        this.always = always
-        on = always
-        trialPlaybackId = null
-    }
 
     // The parked clip whose decoder error turned the switch on, while that is still on trial.
     private var trialPlaybackId: UUID? = null

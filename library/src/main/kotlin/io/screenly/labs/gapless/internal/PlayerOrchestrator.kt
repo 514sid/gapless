@@ -17,7 +17,7 @@ import io.screenly.labs.gapless.internal.image.ImageStateMachine
 import io.screenly.labs.gapless.internal.input.InputStateMachine
 import io.screenly.labs.gapless.internal.video.DecoderBudget
 import io.screenly.labs.gapless.internal.video.LargeVideoGuard
-import io.screenly.labs.gapless.internal.video.LayerProbe
+import io.screenly.labs.gapless.internal.video.VideoProbe
 import io.screenly.labs.gapless.internal.video.DualVideoStateMachine
 import io.screenly.labs.gapless.internal.web.WebStateMachine
 import kotlinx.coroutines.CancellationException
@@ -41,8 +41,8 @@ internal enum class ActiveContent { NONE, VIDEO, IMAGE, WEB, INPUT, CONTENT }
  * Routes [PlayerCommand]s to the per-media state machines.
  *
  * Commands are consumed from a single [Flow] on one coroutine, so prepare/play are processed
- * strictly in order and never overlap. The video engine lives for the whole lifetime; switching to image or web playback
- * clears its media so the decoder is released, but the engine is reused for the next video.
+ * strictly in order and never overlap. The video engine lives as long as the orchestrator; switching
+ * to image or web playback clears its media so the decoder is released.
  */
 internal class PlayerOrchestrator(
     context: Context,
@@ -50,27 +50,23 @@ internal class PlayerOrchestrator(
     commands: Flow<PlayerCommand>,
     private var videoConfig: GaplessVideoConfig = GaplessVideoConfig(),
     webConfig: GaplessWebConfig = GaplessWebConfig(),
-    /** The video decoders this layer shares with the player's other layers. */
+    /** The video decoders this player shares with the other players given the same ones. */
     private val decoderBudget: DecoderBudget? = null,
-    /** The kinds of asset this layer plays. One of another kind is refused and reported. */
-    private val allow: Set<GaplessAsset.Kind> = GaplessAsset.Kind.entries.toSet(),
-    /**
-     * Build the video engine, and its two ExoPlayers, with the orchestrator. Otherwise they are
-     * built for the first video, so a layer that only shows a ticker or a logo never has them.
-     */
-    eagerVideo: Boolean = true,
     /** Whether video may be drawn on SurfaceViews: the player isn't rotated. */
     private val surfaceView: Boolean = false,
-    /** The decoders for clips above 1080p this layer shares with the player's other layers. */
+    /** The decoders for clips above 1080p this player shares with the others. */
     private val largeGuard: LargeVideoGuard? = null,
     /** Where the video engine reports frames and cuts, for measuring playback. */
-    private val diagnostics: LayerProbe? = null,
+    private val diagnostics: VideoProbe? = null,
 ) {
     private val context = context
 
-    /** Null until this layer plays video, and always in a layer that doesn't allow it. */
-    var video: DualVideoStateMachine? by mutableStateOf(null)
-        private set
+    /**
+     * Built up front, so its views are on screen and laid out before the first clip is prepared. An
+     * engine built when its first clip came put its views on screen in the same moment the clip was
+     * loaded: on a TCL TV the decoder then had no surface, and the clip played with no picture.
+     */
+    val video = DualVideoStateMachine(context, videoConfig, decoderBudget, surfaceView, largeGuard, diagnostics)
     val image = ImageStateMachine(context, scope)
     val web = WebStateMachine(context, scope, webConfig)
     val input = InputStateMachine(context)
@@ -141,7 +137,7 @@ internal class PlayerOrchestrator(
         return when (lastPreparedContent) {
             ActiveContent.IMAGE -> image.isPrepareComplete
             ActiveContent.WEB   -> web.pageCommitted
-            ActiveContent.VIDEO -> video?.isNextReady == true
+            ActiveContent.VIDEO -> video.isNextReady
             // Nothing to stage: an input is tuned at its cut.
             ActiveContent.INPUT -> true
             ActiveContent.CONTENT -> content.isPrepareComplete
@@ -165,16 +161,27 @@ internal class PlayerOrchestrator(
     var onCompleted: ((playbackId: UUID) -> Unit)? = null
 
     /**
-     * The video with [playbackId] needed a decoder beyond the [limit] the player's layers share.
-     * [rejected] says it was refused instead of played; an error for it follows.
+     * The video with [playbackId] needed a decoder beyond the [limit] the players share,
+     * so it was not played; an error for it follows.
      */
-    var onDecoderLimit: ((playbackId: UUID, limit: Int, rejected: Boolean) -> Unit)? = null
+    var onDecoderLimit: ((playbackId: UUID, limit: Int) -> Unit)? = null
 
     /** A video was retried after a fault; see [GaplessEvent.Recovered]. */
     var onRecovered: ((playbackId: UUID, cause: GaplessEvent.Recovered.Cause, attempt: Int, otherDecoderOpen: Boolean, message: String) -> Unit)? = null
 
     init {
-        if (eagerVideo && GaplessAsset.Kind.Video in allow) videoEngine()
+        video.onErrorCallback = { message -> onError?.invoke(message) }
+        video.onPreloadErrorCallback = { assetId, message -> onPreloadError?.invoke(assetId, message) }
+        video.onStartedCallback = { playbackId, startedAt ->
+            onShown?.invoke(playbackId, startedAt)
+            // The clip's picture is on its surface; give the window a couple of frames to
+            // show it before the image or page that covers it goes.
+            if (cover != ActiveContent.NONE) coverHandler.postDelayed(::uncover, UNCOVER_DELAY_MS)
+        }
+        video.onCompletedCallback = { playbackId -> onCompleted?.invoke(playbackId) }
+        video.onRecoveredCallback = { playbackId, cause, attempt, otherOpen, message ->
+            onRecovered?.invoke(playbackId, cause, attempt, otherOpen, message)
+        }
         web.onError = { message -> onError?.invoke(message) }
         web.onPreloadError = { assetId, message -> onPreloadError?.invoke(assetId, message) }
         image.onError = { assetId, message -> onPreloadError?.invoke(assetId, message) }
@@ -204,46 +211,15 @@ internal class PlayerOrchestrator(
         }
     }
 
-    private fun videoEngine(): DualVideoStateMachine =
-        video ?: newVideoEngine().also { v ->
-            v.onErrorCallback = { message -> onError?.invoke(message) }
-            v.onPreloadErrorCallback = { assetId, message -> onPreloadError?.invoke(assetId, message) }
-            v.onStartedCallback = { playbackId, startedAt ->
-                onShown?.invoke(playbackId, startedAt)
-                // The clip's picture is on its surface; give the window a couple of frames to
-                // show it before the image or page that covers it goes.
-                if (cover != ActiveContent.NONE) coverHandler.postDelayed(::uncover, UNCOVER_DELAY_MS)
-            }
-            v.onCompletedCallback = { playbackId -> onCompleted?.invoke(playbackId) }
-            v.onRecoveredCallback = { playbackId, cause, attempt, otherOpen, message ->
-                onRecovered?.invoke(playbackId, cause, attempt, otherOpen, message)
-            }
-            v.onOverLimitCallback = { playbackId ->
-                decoderBudget?.let { onDecoderLimit?.invoke(playbackId, it.maxVideoDecoders, false) }
-            }
-            video = v
-        }
-
     /** Settings that apply without new players; see [GaplessVideoConfig.withoutLiveSettings]. */
     fun updateVideoConfig(config: GaplessVideoConfig) {
         if (config == videoConfig) return
         videoConfig = config
-        video?.updateConfig(config)
+        video.updateConfig(config)
     }
 
-    private fun newVideoEngine() =
-        DualVideoStateMachine(context, videoConfig, decoderBudget, surfaceView, largeGuard, diagnostics)
-
-    /** Why this layer won't take [item], or null when it will. */
+    /** Why this player won't take [item], or null when it will. */
     private fun refusal(item: PlaybackItem): String? {
-        val kind = when (item) {
-            is PlaybackItem.Video -> GaplessAsset.Kind.Video
-            is PlaybackItem.Image -> GaplessAsset.Kind.Image
-            is PlaybackItem.Web -> GaplessAsset.Kind.Web
-            is PlaybackItem.Input -> GaplessAsset.Kind.Input
-            is PlaybackItem.Content -> GaplessAsset.Kind.Content
-        }
-        if (kind !in allow) return "${kind.name} assets are not allowed in this layer"
         // A TvView is a SurfaceView, which can't be turned.
         if (item is PlaybackItem.Input && rotation != 0) return "A TV input can't be shown in a rotated player"
         return null
@@ -314,7 +290,7 @@ internal class PlayerOrchestrator(
                 if (activeContent != ActiveContent.CONTENT) content.clear()
                 if (activeContent != ActiveContent.IMAGE) image.clear()
                 if (activeContent != ActiveContent.WEB) web.clear()
-                videoEngine().prepare(item)
+                video.prepare(item)
                 lastPreparedContent = ActiveContent.VIDEO
             }
             is PlaybackItem.Image -> {
@@ -354,14 +330,14 @@ internal class PlayerOrchestrator(
             onError?.invoke(message)
             return
         }
-        if (item is PlaybackItem.Video && decoderBudget != null && !videoEngine().canPlay(item.playbackId)) {
-            // Checked before anything on screen is touched, so the layer keeps what it shows.
-            val limit = decoderBudget.maxVideoDecoders
+        if (item is PlaybackItem.Video && !video.canPlay(item.playbackId)) {
+            // Checked before anything on screen is touched, so the player keeps what it shows.
+            val limit = decoderBudget?.maxVideoDecoders ?: 0
             val message = "No video decoder is free: all $limit allowed by maxVideoDecoders are in use"
             Log.w(TAG, "${item.assetId}: $message")
-            videoEngine().dropStaged(item.playbackId)
+            video.dropStaged(item.playbackId)
             if (preparedPlaybackId == item.playbackId) preparedPlaybackId = null
-            onDecoderLimit?.invoke(item.playbackId, limit, true)
+            onDecoderLimit?.invoke(item.playbackId, limit)
             onError?.invoke(message)
             return
         }
@@ -373,7 +349,7 @@ internal class PlayerOrchestrator(
 
         when (item) {
             is PlaybackItem.Video -> {
-                val engine = videoEngine()
+                val engine = video
                 if (!engine.isNextReady) reportMissed(item)
                 engine.play(item)
                 activeContent = ActiveContent.VIDEO
@@ -401,7 +377,7 @@ internal class PlayerOrchestrator(
 
         if (previous == activeContent) return
         if (activeContent == ActiveContent.INPUT && previous != ActiveContent.NONE) {
-            // Tuning takes most of a second; what the layer showed stays until the picture comes.
+            // Tuning takes most of a second; what the player showed stays until the picture comes.
             cover = previous
             coverHandler.postDelayed(::uncover, INPUT_UNCOVER_TIMEOUT_MS)
         } else if (surfaceView && activeContent == ActiveContent.VIDEO && previous != ActiveContent.NONE) {
@@ -424,7 +400,7 @@ internal class PlayerOrchestrator(
         preparedPlaybackId = null
         lastPreparedContent = ActiveContent.NONE
         activeContent = ActiveContent.NONE
-        video?.clear()
+        video.clear()
         image.clear()
         web.clear()
         input.clear()
@@ -437,12 +413,12 @@ internal class PlayerOrchestrator(
      * surface and lay it out afresh in view; it has been retired, which frees it once it is gone.
      */
     private fun clearVideo() {
-        if (!videoHold) video?.clear()
+        if (!videoHold) video.clear()
     }
 
     private fun cleanup(kind: ActiveContent) {
         when (kind) {
-            ActiveContent.VIDEO -> video?.retire()
+            ActiveContent.VIDEO -> video.retire()
             ActiveContent.IMAGE -> image.clear()
             ActiveContent.WEB   -> web.clear()
             ActiveContent.INPUT -> input.clear()
@@ -457,14 +433,14 @@ internal class PlayerOrchestrator(
 
     /** The video on screen and how far into it it is, or null when no video is. */
     fun videoPosition(): Pair<UUID, Long>? =
-        if (activeContent == ActiveContent.VIDEO) video?.position() else null
+        if (activeContent == ActiveContent.VIDEO) video.position() else null
 
     fun release() {
         // Stop consuming the controller's commands; a replacement orchestrator takes over.
         commandJob.cancel()
         coverHandler.removeCallbacksAndMessages(null)
         holdHandler.removeCallbacksAndMessages(null)
-        video?.release()
+        video.release()
         web.release()
         image.clear()
         input.clear()

@@ -52,9 +52,9 @@ internal data class DualVideoPlayerState(
  * TextureViews are hidden with alpha. On SurfaceViews the two slots share one view, laid out for
  * whichever slot is active. Its picture is behind the window and shows through the hole the view
  * punches, and a SurfaceView that isn't drawn gives up its surface, so while video isn't what the
- * layer shows the view is laid out off the screen, not hidden.
+ * player shows the view is laid out off the screen, not hidden.
  *
- * @param visible Whether video is what the layer shows.
+ * @param visible Whether video is what the player shows.
  */
 @Composable
 internal fun DualVideoPlayer(
@@ -63,7 +63,7 @@ internal fun DualVideoPlayer(
     visible: Boolean = true,
 ) {
     // No background of its own: each slot paints its asset's colour inside its placement, and
-    // the rest stays see-through for the layers below.
+    // the rest stays see-through for what is below.
     Box(
         modifier = if (state.surfaceView) modifier else modifier.graphicsLayer { alpha = if (visible) 1f else 0f },
         contentAlignment = Alignment.Center,
@@ -80,8 +80,8 @@ internal fun DualVideoPlayer(
             return@Box
         }
         // Which view is on screen is read only where the views are drawn, not here: a gapless cut
-        // changes nothing else, so it costs a redraw of two layers, not a recomposition and a new
-        // layout of the layer. On a slow TV that took 100 ms of the main thread, and a TextureView
+        // changes nothing else, so it costs a redraw of two views, not a recomposition and a new
+        // layout of the player. On a slow TV that took 100 ms of the main thread, and a TextureView
         // takes no new frame while the main thread is busy: the new clip lost its next three.
         val activeView by rememberUpdatedState(state.viewOf(state.activeSlot))
         val shown by rememberUpdatedState(visible)

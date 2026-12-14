@@ -25,26 +25,28 @@ Video failures are retried inside the player before you hear about them:
   holds its last frame while the new one starts, instead of failing. If the new clip's decoder still won't
   open once the old one is released, the clip was the problem: it is reported and seamless cuts resume.
   The clip on screen losing its decoder to the staged one is reported too, but doesn't switch anything:
-  whether that device should get `hardCuts` is the app's call.
+  whether that device should get hard cuts is the app's call.
 - A file with sound and no video track, such as an MP3 given as a video, plays over the asset's
   `backgroundColor`, holds no video decoder and is reported started once it plays. Whether to give the
   library such files is the app's choice.
 - On some devices two decoders open but running them together goes wrong in other ways, such as glitches, a
-  crashed media service or a hung decoder. For those, `hardCuts = true` makes every video-to-video cut a hard
-  cut from the start: while another clip plays, the next clip's file or stream is opened but its decoder is
-  not, and the decoder opens at the cut.
+  crashed media service or a hung decoder. For those, a `GaplessDecoders` whose `maxVideoDecoders` is the
+  number of players that play video makes every video-to-video cut a hard cut from the start: while another clip plays, the next
+  clip's file or stream is opened but its decoder is not, and the decoder opens at the cut.
 - Each ExoPlayer does its playback work on a thread the library owns. If something inside Media3 throws
   there past the player's own error handling, which on ExoPlayer's own thread would end the process, the
   library catches it, replaces that player and reports the clip as failed. A stream from a misbehaving
   RTSP server is one way to get there.
-- When several layers play video, set `maxVideoDecoders` so they don't take each other's decoders; see
-  [Several things on screen at once](layers.md).
+- When several players play video, give them one `GaplessDecoders` with a `maxVideoDecoders`, so they don't
+  take each other's decoders; see [Sharing video decoders](players.md#sharing-video-decoders).
 
 What still reaches you:
 
 - `PlaybackError` when retries run out or the video can't play on this device at all, including video in a
   format no decoder on the device handles (which ExoPlayer would otherwise play with no picture and no
-  error), and when the clip on screen is the one whose player was replaced after an exception. A failed video stays frozen on its last frame. An image that decoded during preload but fails to
+  error), and when the clip on screen is the one whose player was replaced after an exception. A clip that
+  plays to its end without a single frame reaching the screen also ends in `PlaybackError`, not
+  `Completed`, since nothing was shown. A failed video stays frozen on its last frame. An image that decoded during preload but fails to
   decode on screen (out of memory, for example) also ends in `PlaybackError`, instead of a silent black screen.
 - `PreloadError` for an asset that failed to load, including a staged clip whose player was replaced after
   an exception. For web assets this includes a device with no usable
@@ -57,14 +59,15 @@ What still reaches you:
 The library doesn't react to memory pressure itself: what to give up when memory runs low is the app's
 call. A staged clip holds a second decoder, tens of megabytes and more for 4K, and a staged page holds a
 renderer, so on a 1 to 2 GB box staging can be what gets the app killed. Two levers cost the least:
-`hardCuts`, which stages clips without their decoders and applies to a running player, and not calling
+a `maxVideoDecoders` of one per player of video on the `GaplessDecoders`, which stages clips without their
+decoders and applies to running players, and not calling
 `prepareNext()`, which costs the next asset its quick start. For example, in the activity:
 
 ```kotlin
 override fun onTrimMemory(level: Int) {
     super.onTrimMemory(level)
     if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
-        videoConfig = videoConfig.copy(hardCuts = true)
+        decoders.maxVideoDecoders = videoPlayers // the GaplessDecoders given to the players; main thread
     }
 }
 ```

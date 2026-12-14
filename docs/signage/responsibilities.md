@@ -6,7 +6,7 @@ That line decides where new behaviour belongs. If a choice depends on the conten
 
 ## The library
 
-- **Playing an asset.** It plays a video, image or page in a layer, at a placement, and cuts between them. A seamless cut needs a second decoder, and the next asset is staged on it while the current one plays.
+- **Playing an asset.** It plays a video, image or page in a player, at a placement, and cuts between them. A seamless cut needs a second decoder, and the next asset is staged on it while the current one plays.
 - **Keeping it playing.** It retries network errors, failed decoders and stalls. It rebuilds a player that fails, reconnects a live stream that stops sending, and replaces a web renderer that crashes or hangs.
 - **Refusing what can't play.** A clip no decoder declares it can handle fails at once with a reason, instead of playing a black screen.
 - **Protecting the device.** By default it opens at most one decoder above 1080p, and it doesn't try clips beyond what a decoder declares. Both are opt-outs.
@@ -16,7 +16,8 @@ That line decides where new behaviour belongs. If a choice depends on the conten
 ## The app
 
 - **The schedule.** What plays next, for how long, shuffling, dayparting, and when to call `prepareNext()` and `play()`. The library never moves on by itself.
-- **Device policy.** Whether a device gets `hardCuts`, `surfaceView`, a decoder limit or `reuseDecoder`, and remembering that per device. `Recovered` events are the evidence.
+- **The layout.** How many players a screen has, where each sits, and when the layout changes. Each player has its own controller, and the app changes a layout by cutting each one at the same time; see [changing the whole layout](../reference/players.md#changing-the-whole-layout).
+- **Device policy.** Whether a device gets hard cuts (a decoder limit of one per player of video, set on the shared `GaplessDecoders`), `surfaceView` or `reuseDecoder`, and remembering that per device. `Recovered` events are the evidence.
 - **Memory policy.** What to give up when memory runs low. See [events](events.md#low-memory).
 - **Content policy.** Which files to accept, which to transcode, and what to do with one that fails. A sound-only file plays if you give it to the library, and filtering it out is your call.
 - **Page policy.** The user agent, cookies and scripts a page gets.

@@ -35,13 +35,14 @@ lifecycleScope.launch {
 | Method / Property | Description |
 | :---------------- | :---------- |
 | `start(asset)` | Begin playback with the given asset. |
-| `prepareNext(asset)` | Start buffering the next asset. Call this early — as soon as `Started` fires — so it is ready when `play` is called. |
+| `prepareNext(asset)` | Start buffering the next asset. Call this early, as soon as `Started` fires, so it is ready when `play` is called. |
 | `play(asset)` | Transition to the asset. If already preloading, transitions immediately. If not, prepares it first and plays as soon as the renderer is ready. |
 | `play(asset, startAtMs)` | Experimental. Like `play`, held until `startAtMs`, and keeps a video on a timeline while it plays; see [Synced playback](sync.md). |
-| `stop()` | Halt playback in every layer: the player goes black and silent, and the current and staged assets are forgotten. `start` resumes. |
-| `stop(layer)` | Halt playback in one layer and leave the others playing. |
+| `stop()` | Halt playback: the player shows nothing and goes silent, and the current and staged assets are forgotten. `start` resumes. |
 | `close()` | Stop and shut the controller down for good. |
 | `events: SharedFlow<GaplessEvent>` | Stream of playback events (collect in a coroutine). |
 | `currentState: StateFlow<GaplessPlaybackState?>` | Currently-playing asset, playback ID, and start timestamp. |
-| `currentState(layer)` | The same for one layer; `currentState` is layer 0. |
-| `videoPosition(layer = 0)` | How far into the video on screen playback is, or null when no video plays there. Main thread. |
+| `videoPosition()` | How far into the video on screen playback is, or null when no video plays there. Main thread. |
+
+A controller drives one `GaplessPlayer`, which shows one asset at a time. For several things on screen at
+once, use a controller and a player for each; see [Several players](players.md).

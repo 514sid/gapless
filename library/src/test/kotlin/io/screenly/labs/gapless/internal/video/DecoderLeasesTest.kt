@@ -12,10 +12,8 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class DecoderLeasesTest {
     private val revoked = mutableListOf<Int>()
-    private val overLimit = mutableListOf<Int>()
 
-    private fun leases(budget: DecoderBudget?) =
-        DecoderLeases(budget, onRevoked = { revoked += it }, onOverLimit = { overLimit += it })
+    private fun leases(budget: DecoderBudget?) = DecoderLeases(budget, onRevoked = { revoked += it })
 
     @Test
     fun `without a budget every slot gets a decoder and nothing is counted`() {
@@ -52,7 +50,7 @@ class DecoderLeasesTest {
     }
 
     @Test
-    fun `a staged clip's decoder can be taken by another layer, and the slot is told`() {
+    fun `a staged clip's decoder can be taken by another player, and the slot is told`() {
         val budget = DecoderBudget(1)
         val leases = leases(budget)
         leases.acquire(1, playing = false)
@@ -78,30 +76,31 @@ class DecoderLeasesTest {
     }
 
     @Test
-    fun `a clip played beyond the budget is reported`() {
+    fun `a clip beyond the budget is refused`() {
         val budget = DecoderBudget(1)
-        budget.acquire(playing = true) {}
-        val leases = leases(budget)
-
-        assertTrue(leases.acquire(0, playing = true))
-
-        assertEquals(listOf(0), overLimit)
-    }
-
-    @Test
-    fun `a strict budget refuses a clip beyond it`() {
-        val budget = DecoderBudget(1, strict = true)
         budget.acquire(playing = true) {}
         val leases = leases(budget)
 
         assertFalse(leases.canPlay())
         assertFalse(leases.acquire(0, playing = true))
-        assertTrue(overLimit.isEmpty())
+        assertEquals(1, budget.inUse)
     }
 
     @Test
-    fun `under a strict budget a slot that holds a decoder can still play`() {
-        val budget = DecoderBudget(1, strict = true)
+    fun `a raised limit makes room at once`() {
+        val budget = DecoderBudget(1)
+        budget.acquire(playing = true) {}
+        val leases = leases(budget)
+        assertFalse(leases.canPlay())
+
+        budget.maxVideoDecoders = 2
+
+        assertTrue(leases.acquire(0, playing = true))
+    }
+
+    @Test
+    fun `a slot that holds a decoder can still play`() {
+        val budget = DecoderBudget(1)
         val leases = leases(budget)
         leases.acquire(0, playing = true)
 

@@ -10,11 +10,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Loops [items] in one layer of [controller]: each asset is staged as the previous one starts, and
- * cut to when its slot runs out. Failed assets are skipped after a short pause.
+ * Loops [items] on [controller]: each asset is staged as the previous one starts, and cut to when
+ * its slot runs out. Failed assets are skipped after a short pause.
  *
- * @param name Prefixed to every log line, so the layers in split-screen mode can be told apart.
- * @param layer The layer [items] play in. Only that layer's events move this schedule.
+ * @param name Prefixed to every log line, so the players in split-screen mode can be told apart.
  * @param triggerAtMs Cut to the next asset this far into each one instead of at the end of its
  *   slot, taking the values in turn, as a button or sensor would. Empty for the schedule.
  */
@@ -23,7 +22,6 @@ class PlaylistRunner(
     private val name: String,
     private val items: List<SampleItem>,
     val controller: GaplessController = GaplessController(scope = scope, preloadMs = 3_000),
-    private val layer: Int = 0,
     private val triggerAtMs: List<Long> = emptyList(),
     private val resume: ResumeStore? = null,
 ) {
@@ -55,8 +53,8 @@ class PlaylistRunner(
             scope.launch {
                 while (true) {
                     delay(RESUME_SAVE_MS)
-                    val shown = controller.currentState(layer).value?.asset ?: continue
-                    store.save(shown.id, controller.videoPosition(layer)?.positionMs ?: 0L)
+                    val shown = controller.currentState.value?.asset ?: continue
+                    store.save(shown.id, controller.videoPosition()?.positionMs ?: 0L)
                 }
             }
         }
@@ -67,7 +65,6 @@ class PlaylistRunner(
     }
 
     private fun onEvent(event: GaplessEvent) {
-        if (event.asset.layer != layer) return
         when (event) {
             is GaplessEvent.Started -> {
                 log(
@@ -108,11 +105,10 @@ class PlaylistRunner(
                 prefix + "Recovered: ${event.asset.id} [${event.playbackId}] ${event.cause}, attempt ${event.attempt}" +
                     (if (event.otherDecoderOpen) ", with another decoder open" else "") + ": ${event.message}",
             )
-            // A rejected clip also gets a PlaybackError, which moves the schedule on.
+            // The clip also gets a PlaybackError, which moves the schedule on.
             is GaplessEvent.DecoderLimitReached -> Log.w(
                 TAG,
-                "${prefix}DecoderLimitReached: ${event.asset.id}, limit ${event.maxVideoDecoders}, " +
-                    if (event.rejected) "not played" else "played over the limit",
+                "${prefix}DecoderLimitReached: ${event.asset.id}, limit ${event.maxVideoDecoders}, not played",
             )
             is GaplessEvent.PreloadMissed ->
                 Log.w(TAG, "${prefix}PreloadMissed: ${event.asset.id} took ${event.elapsedMs}ms")

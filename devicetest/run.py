@@ -276,9 +276,9 @@ def report(device, results, statuses, messages, baseline, baseline_path, changes
     unmeasured = []
     for name in sorted(results):
         r = results[name]
-        blind = sorted(str(layer) for layer, source in r["frame_source"].items() if source == "none")
+        blind = sorted(str(player) for player, source in r["frame_source"].items() if source == "none")
         if blind:
-            unmeasured.append(f"- {name}: no frames reported on screen for layer {', '.join(blind)}, so late, freeze, lost and stutter numbers are missing")
+            unmeasured.append(f"- {name}: no frames reported on screen for player {', '.join(blind)}, so late, freeze, lost and stutter numbers are missing")
     if unmeasured:
         lines.append("## Not measured")
         lines.append("")

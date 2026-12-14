@@ -11,6 +11,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import io.screenly.labs.gapless.GaplessAsset
 import io.screenly.labs.gapless.GaplessController
+import io.screenly.labs.gapless.GaplessDecoders
 import io.screenly.labs.gapless.GaplessPlacement
 import io.screenly.labs.gapless.GaplessDiagnosticsApi
 import io.screenly.labs.gapless.GaplessEvent
@@ -30,9 +31,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Plays a [Scenario] on screen the way an app would, recording everything, and returns the
- * recording. Each layer starts its first asset, stages the next as soon as one starts, and plays
- * it when the one before is due to end (or as far through as [Scenario.cutAt] says), timed from
- * the [GaplessEvent.Started] of the one before.
+ * recording. Each player has its own controller. It starts its first asset, stages the next as soon
+ * as one starts, and plays it when the one before is due to end (or as far through as
+ * [Scenario.cutAt] says), timed from the [GaplessEvent.Started] of the one before.
  */
 @OptIn(GaplessDiagnosticsApi::class, ExperimentalGaplessApi::class)
 class ScenarioRunner(private val scenario: Scenario) {
@@ -67,16 +68,20 @@ class ScenarioRunner(private val scenario: Scenario) {
     private fun wallAtNano(ns: Long) = wallAtStart + (ns - nanoAtStart) / 1_000_000
 
     private lateinit var activity: ActivityScenario<ScenarioActivity>
-    private lateinit var controller: GaplessController
+    private lateinit var controllers: List<GaplessController>
+    private val decoders = GaplessDecoders(scenario.maxVideoDecoders, scenario.maxLargeVideoDecoders)
     private var config = scenario.config
 
     fun run(): Run = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        controller = GaplessController(scope)
-        scope.launch {
-            controller.events.collect { event ->
-                recorder.event(event)
-                events.value += event
+        val count = maxOf(scenario.players.size, scenario.steps.maxOfOrNull { it.size } ?: 0, 1)
+        controllers = List(count) { GaplessController(scope) }
+        for (controller in controllers) {
+            scope.launch {
+                controller.events.collect { event ->
+                    recorder.event(event)
+                    events.value += event
+                }
             }
         }
         activity = ActivityScenario.launch(ScenarioActivity::class.java)
@@ -117,10 +122,10 @@ class ScenarioRunner(private val scenario: Scenario) {
             if (scenario.steps.isNotEmpty()) {
                 driveSteps()
             } else {
-                scenario.layers.mapIndexed { layer, assets ->
+                scenario.players.mapIndexed { player, assets ->
                     scope.launch {
-                        delay(layer * scenario.staggerMs)
-                        drive(layer, assets)
+                        delay(player * scenario.staggerMs)
+                        drive(player, assets)
                     }
                 }.joinAll()
             }
@@ -131,7 +136,7 @@ class ScenarioRunner(private val scenario: Scenario) {
             pssAfter = Debug.getPss()
         } finally {
             displays.unregisterDisplayListener(modeListener)
-            controller.close()
+            controllers.forEach { it.close() }
             scope.cancel()
             activity.close()
         }
@@ -142,7 +147,7 @@ class ScenarioRunner(private val scenario: Scenario) {
     private fun show() {
         activity.onActivity {
             it.videoConfig.value = config
-            it.show(controller, recorder, scenario.rotation, scenario.layerKinds)
+            it.show(controllers.mapIndexed { i, c -> c to recorder.forPlayer(i) }, decoders, scenario.rotation)
         }
     }
 
@@ -211,9 +216,10 @@ class ScenarioRunner(private val scenario: Scenario) {
         }.also { if (bitmap !== shot) bitmap.recycle() }
     }
 
-    private suspend fun drive(layer: Int, assets: List<GaplessAsset>) {
+    private suspend fun drive(player: Int, assets: List<GaplessAsset>) {
+        val controller = controllers[player]
         var current = assets.first()
-        recorder.play(layer, current.id, System.nanoTime())
+        recorder.play(player, current.id, System.nanoTime())
         var mark = events.value.size
         controller.start(current)
         var startedAt = awaitStart(current, STARTUP_MS, mark) ?: run {
@@ -228,12 +234,12 @@ class ScenarioRunner(private val scenario: Scenario) {
                 // Played when due, with that time as the clip's zero. play() cuts at once, so a
                 // call ahead of time started the clip early and then seeked it back to its start.
                 delay(((due - System.nanoTime()) / 1_000_000).coerceAtLeast(0))
-                recorder.play(layer, next.id, due)
+                recorder.play(player, next.id, due)
                 mark = events.value.size
                 controller.play(next, wallAtNano(due))
             } else {
                 delay(((due - System.nanoTime()) / 1_000_000).coerceAtLeast(0))
-                recorder.play(layer, next.id, System.nanoTime())
+                recorder.play(player, next.id, System.nanoTime())
                 mark = events.value.size
                 controller.play(next)
             }
@@ -249,19 +255,30 @@ class ScenarioRunner(private val scenario: Scenario) {
         delay(((end - System.nanoTime()) / 1_000_000).coerceAtLeast(0))
     }
 
-    /** Plays [Scenario.steps] in turn, each a whole-screen layout given in one play(). */
+    /**
+     * Plays [Scenario.steps] in turn, each a whole-screen layout over the players, the way the
+     * reference says to change one: the assets that change are staged ahead, and every player is
+     * cut with the same start time. An asset already on screen in its player is left playing, and
+     * a player with nothing in the layout is stopped at that time.
+     */
     private suspend fun driveSteps() {
         val seen = HashSet<String>()
         for ((i, step) in scenario.steps.withIndex()) {
             if (i > 0) delay(scenario.stepMs - STAGE_AHEAD_MS)
-            controller.prepareNext(step)
-            delay(STAGE_AHEAD_MS)
-            val fresh = step.filter { seen.add(it.id) }
-            val now = System.nanoTime()
-            fresh.forEach { recorder.play(it.layer, it.id, now) }
+            val changing = controllers.indices.filter { p ->
+                val asset = step.getOrNull(p)
+                asset != null && asset != controllers[p].currentState.value?.asset
+            }
+            changing.forEach { p -> controllers[p].prepareNext(step[p]!!) }
+            val due = System.nanoTime() + STAGE_AHEAD_MS * 1_000_000
+            val fresh = changing.filter { p -> seen.add(step[p]!!.id) }
+            fresh.forEach { p -> recorder.play(p, step[p]!!.id, due) }
             val mark = events.value.size
-            controller.play(step)
-            for (asset in fresh) {
+            changing.forEach { p -> controllers[p].play(step[p]!!, wallAtNano(due)) }
+            delay(STAGE_AHEAD_MS)
+            controllers.indices.filter { step.getOrNull(it) == null }.forEach { controllers[it].stop() }
+            for (p in fresh) {
+                val asset = step[p]!!
                 if (awaitStart(asset, CUT_TIMEOUT_MS, mark) == null && !failing(asset)) problems += "${asset.id} didn't start within $CUT_TIMEOUT_MS ms of its layout"
             }
         }

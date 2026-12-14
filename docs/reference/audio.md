@@ -1,8 +1,7 @@
 # Background audio
 
-`GaplessAudio` plays sound with no picture, such as background music or announcements, apart from the layers
-of any player. Tracks follow each other with no gap, and the app chooses each next one, as it does for a
-layer.
+`GaplessAudio` plays sound with no picture, such as background music or announcements, apart from any
+player. Tracks follow each other with no gap, and the app chooses each next one, as it does for a player.
 
 ```kotlin
 val music = GaplessAudio(applicationContext)
@@ -33,7 +32,7 @@ music.close()
   silent until the next `play`.
 - `current` is the track playing with what its file says about itself: title, artist, album and cover art
   from its tags, and its length. With `positionMs`, that is enough for a now-playing card, for example a
-  `GaplessAsset.Content` in a layer. A file without tags gives nulls.
+  `GaplessAsset.Content` in a player of its own. A file without tags gives nulls.
 - It takes no audio focus. It plays alongside the sound of videos, pages and TV inputs, and nothing pauses
   it but the app. `volume` sets the channel's volume, multiplying each track's own. To duck the music under
   an announcement, play the announcement on a second `GaplessAudio` and lower the first one's `volume`

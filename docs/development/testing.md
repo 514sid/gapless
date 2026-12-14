@@ -42,7 +42,7 @@ These play real media through the device's own decoders and fail on a missing ev
 ANDROID_SERIAL=<device> python3 devicetest/run.py
 ```
 
-These play every mode (seamless, hard cuts, decoder reuse, triggers, layers, layouts, rebuilds, broken files) and measure each cut and clip. Then they compare the numbers with a baseline from an earlier run on that device. `--only` picks scenarios, and `--quick` a short set. Each scenario needs a `@Test` method in `Scenarios.kt`, or the runner won't find it.
+These play every mode (seamless, hard cuts, decoder reuse, triggers, several players, layouts, rebuilds, broken files) and measure each cut and clip. Then they compare the numbers with a baseline from an earlier run on that device. `--only` picks scenarios, and `--quick` a short set. Each scenario needs a `@Test` method in `Scenarios.kt`, or the runner won't find it.
 
 Run them on at least one device before merging a change to playback, and compare with a run from before the change. A number that got worse beyond its margin is a regression, even if every scenario passed. See [device scenarios](../device-scenarios.md) for what each number means.
 

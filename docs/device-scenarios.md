@@ -2,7 +2,7 @@
 
 The `devicetest` module plays every way the library can be used, on a real device, and measures each one frame by frame. Run it after a change to see whether playback got worse, and on a new device to see how well it plays there.
 
-Each scenario is a playlist, a player config, a way of cutting, and sometimes something done to the app while it plays: two decoders or one, TextureView or SurfaceView, cuts at a clip's end or part way through or at a set start time, one layer or two, the app sent to the background or recreated. A scenario fails when playback broke. How well it played goes into numbers, which `devicetest/run.py` compares with the numbers saved for that device the last time.
+Each scenario is a playlist, a player config, a way of cutting, and sometimes something done to the app while it plays: two decoders or one, TextureView or SurfaceView, cuts at a clip's end or part way through or at a set start time, one player or two, the app sent to the background or recreated. A scenario fails when playback broke. How well it played goes into numbers, which `devicetest/run.py` compares with the numbers saved for that device the last time.
 
 ## Running
 
@@ -50,10 +50,9 @@ The scenarios also run as ordinary instrumented tests (`./gradlew :devicetest:co
 | --- | --- | --- |
 | `reuse_same_texture`, `reuse_same_surface`, `reuse_fast_texture` | `reuseDecoder` | queued or by seek |
 | `reuse_mixed_texture` | `reuseDecoder` with clips that can't share a decoder | |
-| `reuse_hard_cuts_texture` | `reuseDecoder` and `hardCuts` | queued or by seek |
+| `reuse_hard_cuts_texture` | `reuseDecoder` and `maxVideoDecoders = 1` | queued or by seek |
 | `one_decoder_texture`, `one_decoder_surface` | `maxVideoDecoders = 1` | hard |
 | `one_decoder_images_texture` | `maxVideoDecoders = 1` with images between videos | seamless after an image |
-| `hard_cuts_texture`, `hard_cuts_surface` | `hardCuts = true` | hard |
 | `uhd_texture`, `uhd_surface` | 4K H.264 and HEVC | |
 | `uhd_unsized_texture` | the same, with the assets not giving the clips' size | |
 | `uhd_mixed_texture` | 1080p and 4K in turn | |
@@ -61,17 +60,17 @@ The scenarios also run as ordinary instrumented tests (`./gradlew :devicetest:co
 | `beyond_caps_texture` | an 8K clip no decoder declares it can play, which must be refused | |
 | `beyond_caps_tried_texture` | the same with `playBeyondDecoderCapabilities`, which tries it. Runs only with `--risky`: a decoder pushed past what it declares can stay broken until a reboot, and spoil every scenario after it. Run it on its own: `run.py --risky --only beyond_caps_tried_texture` | |
 
-### Layers and layouts
+### Several players and layouts
 
 | Scenario | Plays | Must |
 | --- | --- | --- |
-| `layers_texture`, `layers_surface` | two layers side by side, each with its own clips | |
-| `page_video_under_texture` | a page playing its own video, with an image above part of it in the next layer; screenshots every 800 ms | keep the image unchanged in every screenshot while the page's video moves: a page that hands its video to the hardware video plane can draw over the layers above it |
-| `layers_budget_texture`, `layers_budget_surface` | the same with `maxVideoDecoders = 2` | |
-| `layers_reject_texture` | two layers, one decoder, `rejectOverDecoderLimit` | refuse the second layer's clips with `DecoderLimitReached` |
-| `strip_texture`, `strip_surface` | video above a strip of pages on a layer that may only show pages and images | refuse the video sent to the strip, and open no decoder there |
+| `players_texture`, `players_surface` | two players side by side, each with its own controller and clips | |
+| `page_video_under_texture` | a page playing its own video, with an image above part of it in a second player stacked over it; screenshots every 800 ms | keep the image unchanged in every screenshot while the page's video moves: a page that hands its video to the hardware video plane can draw over the players above it |
+| `players_budget_texture`, `players_budget_surface` | the same, sharing a `GaplessDecoders` with `maxVideoDecoders = 2` | |
+| `players_reject_texture` | two players sharing one decoder | refuse the second player's clips with `DecoderLimitReached` |
+| `strip_texture`, `strip_surface` | video above a strip of pages and images in a second player | |
 | `rotated` | a player turned 90 degrees, asked for SurfaceViews | play on TextureViews |
-| `layouts_texture` | four whole-screen layouts, one `play()` each | keep the clip that stays in a layout playing, not restart it |
+| `layouts_texture` | four whole-screen layouts on two players changed together: what changes is staged with `prepareNext` and played with the same start time, and a player empty in the next layout is stopped then | keep the clip that stays in a layout playing, not restart it |
 
 ### Things done while playing
 
@@ -83,12 +82,12 @@ The scenarios also run as ordinary instrumented tests (`./gradlew :devicetest:co
 | `trim_memory_texture` | tells the app memory is critically low, twice | keep playing |
 | `broken_texture` | three broken files between good ones | get past them |
 | `broken_pages_texture` | a page whose renderer crashes and one that hangs | get past them |
-| `audio_only_texture` | an M4A and an MP3 with no video track, given as videos | play both over the layer's background, report each started, and play the clips after them |
+| `audio_only_texture` | an M4A and an MP3 with no video track, given as videos | play both over the player's background, report each started, and play the clips after them |
 | `animated_texture` | animated GIF and WebP, 4 loops | complete a GIF set to play 3 times on every loop, miss no preload, start no later than on the first loop |
 | `images_texture` | every image type back to back, twice | |
 | `pages_texture` | pages back to back, starting with one | |
 | `page_sound_texture` | a page that beeps, then a clip with no sound and an image | go quiet within half a second of the page leaving the screen |
-| `layers_pages_texture` | pages, images and video on both of two layers | |
+| `players_pages_texture` | pages, images and video on both of two players | |
 
 A scenario whose clips no decoder on the device declares it can play is skipped, not failed: the 4K ones on a 1080p chip, for example.
 
@@ -155,12 +154,13 @@ A run on a device with no baseline on that computer is compared with its model's
 
 ## Adding a scenario
 
-Add it to `Scenario.all` in `devicetest/src/androidTest/.../Scenario.kt`, and a test method of the same name to `Scenarios.kt`, marked `@Quick` if it belongs in the quick run. A scenario is a list of assets per layer (`Media.asset(name, n)`) or a list of layouts, a `GaplessVideoConfig`, and optionally:
+Add it to `Scenario.all` in `devicetest/src/androidTest/.../Scenario.kt`, and a test method of the same name to `Scenarios.kt`, marked `@Quick` if it belongs in the quick run. A scenario is a list of assets per player (`Media.asset(name, n)`) or a list of layouts, a `GaplessVideoConfig`, and optionally:
 
 - how far through each clip the next is played, or start times as synced screens give
 - actions at set times: a config change, the background, a recreation, low memory
 - the ways its cuts must go, and a check of its own on the analysis
 - the samples it needs a decoder for, and the ones meant to fail
+- decoder limits (`maxVideoDecoders`, `maxLargeVideoDecoders`), which all its players share through one `GaplessDecoders`
 - a known bug's issue number
 
 ## Traps

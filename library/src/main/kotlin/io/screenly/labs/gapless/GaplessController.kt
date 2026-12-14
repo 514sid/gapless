@@ -7,7 +7,6 @@ import io.screenly.labs.gapless.internal.PlaybackItem
 import io.screenly.labs.gapless.internal.sameAs
 import io.screenly.labs.gapless.internal.PlayerCommand
 import io.screenly.labs.gapless.internal.VideoTimeline
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -21,7 +20,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -29,15 +27,13 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 
 /**
- * Drives playback: the host prepares the next asset, then asks to play it on its own schedule.
- *
- * Assets play in layers ([GaplessAsset.layer]): each layer shows one asset at a time and has its own
- * next asset, so [prepareNext] and [play] act on the asset's layer and leave the others playing.
- * [events] reports every layer; an event's asset says which.
+ * Drives one [GaplessPlayer]: the host prepares the next asset, then asks to play it on its own
+ * schedule. The player shows one asset at a time. For several things on screen at once, such as a
+ * video with a ticker under it, use one controller and player for each, laid out with Compose.
  *
  * Every public call ([start], [prepareNext], [play], [stop]) is turned into an internal intent and
  * processed by a single coroutine, so the controller's state and the [PlayerCommand]s it emits are
- * always handled in the exact order the calls arrived — even when, for example, a `play` and a
+ * always handled in the exact order the calls arrived, even when, for example, a `play` and a
  * `prepareNext` for the following asset are issued back-to-back. Timing (the initial preload window
  * and any wait-for-ready) runs in a cancellable child job tagged with a generation, so a newer
  * intent always supersedes an older, in-flight transition instead of racing it.
@@ -72,34 +68,6 @@ public class GaplessController(
         this.clock = clock
     }
 
-    /**
-     * Layers other than 0. Each is run by a controller of its own, with its own staged asset and
-     * its own commands for the player, and reports its events through this one.
-     */
-    private val layerControllers = java.util.concurrent.ConcurrentHashMap<Int, GaplessController>()
-
-    /** True for a controller that runs one layer of another. It has no layers of its own. */
-    private var isLayer = false
-
-    @Volatile private var closed = false
-
-    private val _layers = MutableStateFlow<Map<Int, GaplessController>>(emptyMap())
-
-    /** The controller behind each layer used so far, this one for layer 0. Read by [GaplessPlayer]. */
-    internal val layers: StateFlow<Map<Int, GaplessController>> = _layers.asStateFlow()
-
-    private fun forLayer(layer: Int): GaplessController {
-        if (isLayer || layer == 0 || closed) return this
-        return layerControllers.computeIfAbsent(layer) {
-            GaplessController(scope, preloadMs, readyTimeoutMs).also { child ->
-                child.clock = clock
-                child.isLayer = true
-                child.eventSink = _events
-                _layers.update { it + (layer to child) }
-            }
-        }
-    }
-
     private val commandChannel = Channel<PlayerCommand>(Channel.UNLIMITED)
     internal val commands = commandChannel.receiveAsFlow()
 
@@ -117,9 +85,6 @@ public class GaplessController(
      */
     public val events: SharedFlow<GaplessEvent> = _events.asSharedFlow()
 
-    /** Where events go: a layer's controller reports through the controller that made it. */
-    private var eventSink: MutableSharedFlow<GaplessEvent> = _events
-
     private val _currentState = MutableStateFlow<GaplessPlaybackState?>(null)
     public val currentState: StateFlow<GaplessPlaybackState?> = _currentState.asStateFlow()
 
@@ -129,7 +94,7 @@ public class GaplessController(
      */
     @Volatile internal var isReadyProvider: ((UUID) -> Boolean)? = null
 
-    /** The video on screen and its position, from this controller's players; main thread only. */
+    /** The video on screen and its position, from the player; main thread only. */
     @Volatile internal var positionProvider: (() -> Pair<UUID, Long>?)? = null
 
     /**
@@ -149,27 +114,12 @@ public class GaplessController(
         for (kept in latestCommands(waiting)) commandChannel.trySend(kept)
     }
 
-    /**
-     * How a layer answers a grouped [play]: [item] is what it loads for the cut, or null when the
-     * asset is already on screen, unchanged, and stays. [failed] completes if the load fails.
-     */
-    private class Staged(val item: PlaybackItem?, val failed: CompletableDeferred<Unit> = CompletableDeferred())
-
     private sealed interface Intent {
         data class Start(val asset: GaplessAsset, val cutId: UUID) : Intent
-        /**
-         * Stage [asset]. With [keepIfShown], as for a whole layout, an asset the same as the one on
-         * screen is left alone: the layout's play keeps it. Without, as for a single asset, it is
-         * staged again: that is how one clip loops.
-         */
-        data class PrepareNext(val asset: GaplessAsset, val keepIfShown: Boolean) : Intent
+        data class PrepareNext(val asset: GaplessAsset) : Intent
         data class Play(val asset: GaplessAsset, val startAtMs: Long?, val cutId: UUID) : Intent
         data class ReadyToPlay(val asset: GaplessAsset, val item: PlaybackItem, val generation: Long) : Intent
         data object Stop : Intent
-        /** Part of a grouped [play]: get [asset] ready to cut to, and say how through [reply]. */
-        data class GroupStage(val asset: GaplessAsset, val reply: CompletableDeferred<Staged>) : Intent
-        /** The cut of a grouped [play], for the asset [GroupStage] got ready. */
-        data class GroupPlay(val asset: GaplessAsset, val cutId: UUID, val startAtMs: Long? = null) : Intent
         /** An item staged by prepareNext can be shown. */
         data class StagedReady(val asset: GaplessAsset, val item: PlaybackItem) : Intent
         data class PreloadMissed(val assetId: String, val elapsedMs: Long) : Intent
@@ -177,7 +127,7 @@ public class GaplessController(
         data class PlaybackError(val message: String) : Intent
         data class Shown(val playbackId: UUID, val startedAt: Long?) : Intent
         data class Completed(val playbackId: UUID) : Intent
-        data class DecoderLimit(val playbackId: UUID, val limit: Int, val rejected: Boolean) : Intent
+        data class DecoderLimit(val playbackId: UUID, val limit: Int) : Intent
         data class Recovered(
             val playbackId: UUID,
             val cause: GaplessEvent.Recovered.Cause,
@@ -186,11 +136,11 @@ public class GaplessController(
             val message: String,
         ) : Intent
         /**
-         * The players this controller drives were released: they left the composition or are
-         * rebuilt. [videoAt] is the video on screen then and how far into it it was.
+         * The player was released: it left the composition or is rebuilt. [videoAt] is the video
+         * on screen then and how far into it it was.
          */
         data class Detached(val videoAt: Pair<UUID, Long>?) : Intent
-        /** Players for this controller were created. */
+        /** A player for this controller was created. */
         data object Attached : Intent
     }
 
@@ -212,7 +162,7 @@ public class GaplessController(
     private var waitingForOwnLoad = false
     private var heldPrepare: GaplessAsset? = null
 
-    // What was playing when the players were released, to be started again when new ones come.
+    // What was playing when the player was released, to be started again when a new one comes.
     // Set by Detached; dropped by any command of the host's, which says what to play instead.
     private var resumeAsset: GaplessAsset? = null
     private var resumeNext: GaplessAsset? = null
@@ -231,11 +181,7 @@ public class GaplessController(
     // A video played with a start time still ahead waits here to be sent again once it's due.
     private var heldPlay: Job? = null
 
-    // How long this layer's staged cuts to an image, page or other non-video asset take to reach
-    // the screen: a timed play of one is committed that much before its start time.
-
     init {
-        _layers.value = mapOf(0 to this)
         scope.launch {
             for (intent in intents) handle(intent)
         }
@@ -252,7 +198,7 @@ public class GaplessController(
     public fun start(asset: GaplessAsset): UUID {
         validateAsset(asset)
         val cutId = UUID.randomUUID()
-        forLayer(asset.layer).intents.trySend(Intent.Start(asset, cutId))
+        intents.trySend(Intent.Start(asset, cutId))
         return cutId
     }
 
@@ -266,7 +212,7 @@ public class GaplessController(
      */
     public fun prepareNext(asset: GaplessAsset) {
         validateAsset(asset)
-        forLayer(asset.layer).intents.trySend(Intent.PrepareNext(asset, keepIfShown = false))
+        intents.trySend(Intent.PrepareNext(asset))
     }
 
     /**
@@ -285,7 +231,7 @@ public class GaplessController(
     public fun play(asset: GaplessAsset): UUID {
         validateAsset(asset)
         val cutId = UUID.randomUUID()
-        forLayer(asset.layer).intents.trySend(Intent.Play(asset, null, cutId))
+        intents.trySend(Intent.Play(asset, null, cutId))
         return cutId
     }
 
@@ -317,115 +263,30 @@ public class GaplessController(
     public fun play(asset: GaplessAsset, startAtMs: Long): UUID {
         validateAsset(asset)
         val cutId = UUID.randomUUID()
-        forLayer(asset.layer).intents.trySend(Intent.Play(asset, startAtMs, cutId))
+        intents.trySend(Intent.Play(asset, startAtMs, cutId))
         return cutId
     }
 
     /**
-     * Stages one asset per layer, like [prepareNext] for each, ahead of a [play] of the same list.
-     * An asset already on screen in its layer, unchanged, is left alone: [play] of the list keeps it
-     * playing, so staging it would only open a second decoder for the same clip. Each asset reports
-     * [GaplessEvent.Ready] once it can be shown, one left alone at once.
-     *
-     * @throws IllegalArgumentException if an asset fails validation or two share a layer.
-     */
-    public fun prepareNext(assets: List<GaplessAsset>) {
-        validateGroup(assets)
-        assets.forEach { forLayer(it.layer).intents.trySend(Intent.PrepareNext(it, keepIfShown = true)) }
-    }
-
-    /**
-     * Changes the whole screen to [assets], one per layer, in one cut: a new layout.
-     *
-     * Every asset that isn't staged yet is loaded behind what is on screen, and the layers cut
-     * together once all of them can be shown, or after [readyTimeoutMs] with those that can.
-     * A layer with no asset in [assets] is cleared at the cut. An asset that is already on screen
-     * in its layer and is passed unchanged keeps playing. With anything changed, its
-     * [GaplessAsset.placement] included, it is loaded again and cut to. An asset that fails to load is reported with
-     * [GaplessEvent.PreloadError] and its layer is cleared.
-     *
-     * Each layer reports its own [GaplessEvent.Started] and [GaplessEvent.Ended] as for [play], all
-     * with the cut id this returns.
-     *
-     * @return The id of this cut, carried by the events of every layer it cuts.
-     * @throws IllegalArgumentException if an asset fails validation or two share a layer.
-     */
-    public fun play(assets: List<GaplessAsset>): UUID {
-        validateGroup(assets)
-        val cutId = UUID.randomUUID()
-        playGroup(assets, cutId)
-        return cutId
-    }
-
-    /**
-     * Changes the whole screen to [assets] like [play] of a list, at [startAtMs], so that screens
-     * sharing a clock change layout together. Experimental: see [ExperimentalGaplessApi].
-     *
-     * The new assets are loaded behind what is on screen, and nothing is cut before [startAtMs], so
-     * this can be called early; stage the list with [prepareNext] before then. Every layer is cut
-     * together at [startAtMs], and a video is kept on that timeline as it plays unless it has a
-     * [GaplessAsset.Video.timeline] of its own. Layers left out of [assets] are cleared at
-     * [startAtMs]. An asset already on screen, unchanged, keeps playing as it was. Each layer's
-     * [GaplessEvent.Started.cutLatencyMs] says how long its cut took to reach the screen.
-     *
-     * An asset not ready by [startAtMs] is waited for up to [readyTimeoutMs] from the call, or
-     * until the start time if that is later, and the layers cut once all are ready, or with those
-     * that are. A [play], [start] or [stop] called meanwhile on a layer replaces what it was to
-     * show, and another list replaces the whole change.
-     *
-     * @return The id of this cut, carried by the events of every layer it cuts.
-     * @throws IllegalArgumentException if an asset fails validation or two share a layer.
-     */
-    @ExperimentalGaplessApi
-    public fun play(assets: List<GaplessAsset>, startAtMs: Long): UUID {
-        validateGroup(assets)
-        val cutId = UUID.randomUUID()
-        playGroup(assets, cutId, startAtMs)
-        return cutId
-    }
-
-    private fun validateGroup(assets: List<GaplessAsset>) {
-        assets.forEach(::validateAsset)
-        require(assets.map { it.layer }.toSet().size == assets.size) {
-            "Each asset must be in a layer of its own, got layers ${assets.map { it.layer }}"
-        }
-    }
-
-    /**
-     * Stops playback in every layer: the player goes black and silent, and the current and staged
-     * assets are forgotten. No event is emitted for the assets taken off the screen. [start] resumes.
+     * Stops playback: the player shows nothing and goes silent, and the current and staged assets are
+     * forgotten. No event is emitted for the assets taken off the screen. [start] resumes.
      */
     public fun stop() {
-        groupJob?.cancel()
         intents.trySend(Intent.Stop)
-        layerControllers.values.forEach { it.stop() }
     }
 
     /**
-     * Stops playback in one [layer] and leaves the others playing: what that layer showed is taken
-     * off the screen, and its current and staged assets are forgotten. [start] with an asset of
-     * that layer resumes it.
-     */
-    public fun stop(layer: Int) {
-        if (layer == 0 || isLayer) intents.trySend(Intent.Stop) else layerControllers[layer]?.stop()
-    }
-
-    /** What [layer] is playing. [currentState] is the same for layer 0. */
-    public fun currentState(layer: Int): StateFlow<GaplessPlaybackState?> = forLayer(layer).currentState
-
-    /**
-     * How far into the video on screen in [layer] playback is now, or null when no video is
-     * playing there: an image or page is showing, the clip is still being cut to, or no
-     * [GaplessPlayer] shows the layer. Read it every few seconds and save it to resume a long clip
+     * How far into the video on screen playback is now, or null when no video is playing: an image
+     * or page is showing, the clip is still being cut to, or no [GaplessPlayer] shows this
+     * controller. Read it every few seconds and save it to resume a long clip
      * where it was after a restart, with [GaplessAsset.Video.startPositionMs].
      *
      * Call it on the main thread, where the players live.
      */
     @MainThread
-    public fun videoPosition(layer: Int = 0): GaplessVideoPosition? {
-        val controller = if (layer == 0 || isLayer) this else layerControllers[layer] ?: return null
-        val (playbackId, positionMs) = controller.positionProvider?.invoke() ?: return null
-        val state = controller.currentState.value?.takeIf { it.playbackId == playbackId } ?: return null
+    public fun videoPosition(): GaplessVideoPosition? {
+        val (playbackId, positionMs) = positionProvider?.invoke() ?: return null
+        val state = currentState.value?.takeIf { it.playbackId == playbackId } ?: return null
         val asset = state.asset as? GaplessAsset.Video ?: return null
         return GaplessVideoPosition(asset, playbackId, positionMs)
     }
@@ -436,8 +297,6 @@ public class GaplessController(
      * scope does.
      */
     public fun close() {
-        closed = true
-        layerControllers.values.forEach { it.close() }
         intents.trySend(Intent.Stop)
         intents.close()
         commandChannel.close()
@@ -452,14 +311,14 @@ public class GaplessController(
     }
 
     /**
-     * The players for this controller were released. What they played resumes in the next ones, a
-     * video at [videoAt]'s position when it is the one on screen.
+     * The player was released. What it played resumes in the next one, a video at [videoAt]'s
+     * position when it is the one on screen.
      */
     internal fun onPlayerDetached(videoAt: Pair<UUID, Long>? = null) {
         intents.trySend(Intent.Detached(videoAt))
     }
 
-    /** Players for this controller were created. */
+    /** A player for this controller was created. */
     internal fun onPlayerAttached() {
         intents.trySend(Intent.Attached)
     }
@@ -481,9 +340,9 @@ public class GaplessController(
         intents.trySend(Intent.Completed(playbackId))
     }
 
-    /** The video with [playbackId] needed a decoder beyond the [limit] the layers share. */
-    internal fun onDecoderLimit(playbackId: UUID, limit: Int, rejected: Boolean) {
-        intents.trySend(Intent.DecoderLimit(playbackId, limit, rejected))
+    /** The video with [playbackId] needed a decoder beyond the [limit] the players share. */
+    internal fun onDecoderLimit(playbackId: UUID, limit: Int) {
+        intents.trySend(Intent.DecoderLimit(playbackId, limit))
     }
 
     internal fun onRecovered(
@@ -498,28 +357,19 @@ public class GaplessController(
 
     private suspend fun handle(intent: Intent) {
         when (intent) {
-            is Intent.Start, is Intent.Play, is Intent.Stop, is Intent.GroupStage -> {
+            is Intent.Start, is Intent.Play, is Intent.Stop -> {
                 heldPlay?.cancel()
                 heldPlay = null
                 resumeAsset = null
                 resumeNext = null
                 resumePositionMs = null
                 resumeTimeline = null
-                // A layout this layer was staged for gives way to a call of the layer's own.
-                groupStaged = null
             }
             else -> Unit
         }
         when (intent) {
             is Intent.Start -> handleStart(intent.asset, intent.cutId)
-            is Intent.PrepareNext -> when {
-                // Kept by the layout's play: nothing to stage, and it can be shown now.
-                intent.keepIfShown && isShowing(intent.asset) -> {
-                    retime(intent.asset)
-                    eventSink.tryEmit(GaplessEvent.Ready(intent.asset, 0L))
-                }
-                else -> stagePrepare(intent.asset, announceReady = true)
-            }
+            is Intent.PrepareNext -> stagePrepare(intent.asset, announceReady = true)
             is Intent.Play -> {
                 val wait = intent.startAtMs?.let { it - clock.nowMs() } ?: 0L
                 if (wait > 0) {
@@ -541,45 +391,26 @@ public class GaplessController(
             is Intent.Stop -> handleStop()
             is Intent.Detached -> handleDetached(intent.videoAt)
             is Intent.Attached -> handleAttached()
-            is Intent.GroupStage -> intent.reply.complete(handleGroupStage(intent.asset))
-            is Intent.GroupPlay -> handleGroupPlay(intent.asset, intent.cutId, intent.startAtMs)
             is Intent.StagedReady -> if (preparedItem === intent.item) {
-                eventSink.tryEmit(GaplessEvent.Ready(intent.asset, System.currentTimeMillis() - intent.item.preparedAt))
+                _events.tryEmit(GaplessEvent.Ready(intent.asset, System.currentTimeMillis() - intent.item.preparedAt))
             }
             is Intent.PreloadMissed -> {
                 assetForId(intent.assetId)?.let {
-                    eventSink.tryEmit(GaplessEvent.PreloadMissed(it, preloadMs, intent.elapsedMs, cutId = itemForId(intent.assetId)?.cutId))
+                    _events.tryEmit(GaplessEvent.PreloadMissed(it, preloadMs, intent.elapsedMs, cutId = itemForId(intent.assetId)?.cutId))
                 }
             }
             is Intent.PreloadError -> handlePreloadError(intent.assetId, intent.message)
             is Intent.PlaybackError -> handlePlaybackError(intent.message)
             is Intent.Shown -> handleShown(intent.playbackId, intent.startedAt)
-            is Intent.Completed -> {
-                // Only the current asset: a report about one already replaced or stopped is stale.
-                val asset = currentAsset?.takeIf { currentItem?.playbackId == intent.playbackId }
-                if (asset != null) eventSink.tryEmit(GaplessEvent.Completed(asset, intent.playbackId))
+            // Reports about an item already replaced or stopped are stale and dropped.
+            is Intent.Completed -> currentAssetFor(intent.playbackId)?.let {
+                _events.tryEmit(GaplessEvent.Completed(it, intent.playbackId))
             }
-            is Intent.Recovered -> {
-                // The clip on screen, or one staged; a report about one already replaced is stale.
-                val asset = currentAsset?.takeIf { currentItem?.playbackId == intent.playbackId }
-                    ?: preparedAsset?.takeIf { preparedItem?.playbackId == intent.playbackId }
-                if (asset != null) {
-                    eventSink.tryEmit(
-                        GaplessEvent.Recovered(
-                            asset, intent.playbackId, intent.cause, intent.attempt, intent.otherDecoderOpen, intent.message,
-                        ),
-                    )
-                }
+            is Intent.Recovered -> (currentAssetFor(intent.playbackId) ?: stagedAssetFor(intent.playbackId))?.let {
+                _events.tryEmit(GaplessEvent.Recovered(it, intent.playbackId, intent.cause, intent.attempt, intent.otherDecoderOpen, intent.message))
             }
-            is Intent.DecoderLimit -> {
-                // The clip being played, or one staged behind an image or a page.
-                val asset = currentAsset?.takeIf { currentItem?.playbackId == intent.playbackId }
-                    ?: preparedAsset?.takeIf { preparedItem?.playbackId == intent.playbackId }
-                if (asset != null) {
-                    eventSink.tryEmit(
-                        GaplessEvent.DecoderLimitReached(asset, intent.playbackId, intent.limit, intent.rejected),
-                    )
-                }
+            is Intent.DecoderLimit -> (currentAssetFor(intent.playbackId) ?: stagedAssetFor(intent.playbackId))?.let {
+                _events.tryEmit(GaplessEvent.DecoderLimitReached(it, intent.playbackId, intent.limit))
             }
         }
     }
@@ -599,7 +430,7 @@ public class GaplessController(
         currentItem = item
 
         sendCommand(PlayerCommand.Prepare(item))
-        eventSink.tryEmit(GaplessEvent.Preloading(asset))
+        _events.tryEmit(GaplessEvent.Preloading(asset))
 
         val gen = generation
         transitionJob = scope.launch {
@@ -620,7 +451,7 @@ public class GaplessController(
         preparedItem = item
 
         sendCommand(PlayerCommand.Prepare(item))
-        eventSink.tryEmit(GaplessEvent.Preloading(asset))
+        _events.tryEmit(GaplessEvent.Preloading(asset))
         if (announceReady) watchReady(asset, item)
     }
 
@@ -684,7 +515,7 @@ public class GaplessController(
         preparedItem = item
         waitingForOwnLoad = true
         sendCommand(PlayerCommand.Prepare(item))
-        eventSink.tryEmit(GaplessEvent.Preloading(asset))
+        _events.tryEmit(GaplessEvent.Preloading(asset))
 
         val gen = generation
         transitionJob = scope.launch {
@@ -696,94 +527,12 @@ public class GaplessController(
         }
     }
 
-    /** Whether [asset] is the same as the asset on screen, and that asset is the one shown. */
-    private fun isShowing(asset: GaplessAsset): Boolean = asset.sameAs(currentAsset) && currentItem === shownItem
+    private fun currentAssetFor(playbackId: UUID) = currentAsset?.takeIf { currentItem?.playbackId == playbackId }
+
+    private fun stagedAssetFor(playbackId: UUID) = preparedAsset?.takeIf { preparedItem?.playbackId == playbackId }
 
     /** The staged item, if what is staged is the same as [asset]. */
     private fun stagedItemFor(asset: GaplessAsset): PlaybackItem? = preparedItem?.takeIf { asset.sameAs(preparedAsset) }
-
-    // The load a grouped play() is waiting on in this layer.
-    private var groupStaged: Staged? = null
-
-    private fun handleGroupStage(asset: GaplessAsset): Staged {
-        // The same as what is on screen: it stays. Anything that differs, its placement included,
-        // makes it a new item that is loaded and cut to like any other.
-        if (isShowing(asset)) {
-            retime(asset)
-            return Staged(null)
-        }
-        val staged = stagedItemFor(asset)
-        if (staged == null) {
-            // A cut of this layer's own that is still waiting gives way to the group's.
-            generation++
-            transitionJob?.cancel()
-            waitingForOwnLoad = false
-            heldPrepare = null
-            stagePrepare(asset)
-        }
-        // Until the cut, a prepareNext() is held: staging it now would load it over this asset.
-        waitingForOwnLoad = true
-        return Staged(preparedItem).also { groupStaged = it }
-    }
-
-    private fun handleGroupPlay(asset: GaplessAsset, cutId: UUID, startAtMs: Long?) {
-        // A timed layout waits; a call of this layer's own since its staging replaced it.
-        if (startAtMs != null && groupStaged == null) return
-        groupStaged = null
-        val prepared = stagedItemFor(asset)
-        if (prepared == null) {
-            // Something else was staged over it meanwhile; cut to it the ordinary way.
-            handlePlay(asset, startAtMs, cutId)
-            return
-        }
-        prepared.cutId = cutId
-        prepared.anchor(startAtMs)
-        generation++
-        transitionJob?.cancel()
-        commitPlay(asset, prepared)
-        waitingForOwnLoad = false
-        stageHeldPrepare()
-    }
-
-    private var groupJob: Job? = null
-
-    /**
-     * Stages [assets], waits until every one can be shown or [readyTimeoutMs] has passed, then
-     * cuts every layer in one pass. Layers with no asset in [assets] are stopped in that pass.
-     */
-    private fun playGroup(assets: List<GaplessAsset>, cutId: UUID, startAtMs: Long? = null) {
-        groupJob?.cancel()
-        groupJob = scope.launch {
-            val staged = assets.map { asset ->
-                val reply = CompletableDeferred<Staged>()
-                val layer = forLayer(asset.layer)
-                // A closed controller takes no intents, so there would be no reply to wait for.
-                if (layer.intents.trySend(Intent.GroupStage(asset, reply)).isFailure) return@launch
-                Triple(asset, layer, reply.await())
-            }
-            // With a start time ahead, wait for readiness until then at least.
-            val readyWaitMs = maxOf(readyTimeoutMs, startAtMs?.let { it - clock.nowMs() } ?: 0L)
-            withTimeoutOrNull(readyWaitMs) {
-                while (staged.any { (_, layer, s) -> s.item != null && !s.failed.isCompleted && !layer.isReady(s.item) }) {
-                    delay(READY_POLL_MS)
-                }
-            }
-            if (!isActive) return@launch
-            val used = staged.map { it.second }.toSet()
-            val cuts = staged.mapNotNull { (asset, layer, s) ->
-                when {
-                    s.item == null -> null // already showing exactly this
-                    // Its failure was already reported. The layer shows nothing in the new layout.
-                    s.failed.isCompleted -> layer to Intent.Stop
-                    else -> layer to Intent.GroupPlay(asset, cutId, startAtMs)
-                }
-            } + (layerControllers.values + this@GaplessController).filter { it !in used }.map { it to Intent.Stop }
-            val wait = startAtMs?.let { it - clock.nowMs() } ?: 0L
-            if (wait > 0) delay(wait)
-            // Nothing suspends here, so the cuts are queued back to back.
-            cuts.forEach { (layer, intent) -> layer.intents.trySend(intent) }
-        }
-    }
 
     private suspend fun isReady(item: PlaybackItem): Boolean {
         val provider = isReadyProvider ?: return false
@@ -792,12 +541,11 @@ public class GaplessController(
 
     private fun handlePreloadError(assetId: String, message: String) {
         val asset = assetForId(assetId) ?: return
-        eventSink.tryEmit(GaplessEvent.PreloadError(asset, message, cutId = itemForId(assetId)?.cutId))
+        _events.tryEmit(GaplessEvent.PreloadError(asset, message, cutId = itemForId(assetId)?.cutId))
 
         if (preparedAsset?.id != assetId) return
         stopReadyWatch()
         val failedItem = preparedItem
-        groupStaged?.takeIf { it.item === failedItem }?.failed?.complete(Unit)
         // Drop the staged item so a later play() of this asset loads it again instead of cutting
         // to a slot that failed.
         preparedAsset = null
@@ -849,7 +597,7 @@ public class GaplessController(
         // Failed before it was shown: what was on screen until now has still ended.
         if (pendingShow === item) endShown(except = item)
         clearShown()
-        eventSink.tryEmit(GaplessEvent.PlaybackError(asset, item.playbackId, message, cutId = item.cutId))
+        _events.tryEmit(GaplessEvent.PlaybackError(asset, item.playbackId, message, cutId = item.cutId))
         currentAsset = null
         currentItem = null
         _currentState.value = null
@@ -944,7 +692,7 @@ public class GaplessController(
         _currentState.value = GaplessPlaybackState(asset, item.playbackId, item.startedAt)
         // Only a start the player reported says how long the cut took; a timed-out one doesn't.
         val latency = startedAt?.let { (it - item.committedAt).coerceAtLeast(0L) }?.takeIf { item.committedAt != 0L }
-        eventSink.tryEmit(GaplessEvent.Started(asset, item.playbackId, item.startedAt, cutId = item.cutId, cutLatencyMs = latency))
+        _events.tryEmit(GaplessEvent.Started(asset, item.playbackId, item.startedAt, cutId = item.cutId, cutLatencyMs = latency))
     }
 
     /** Emits Ended for what is on screen, unless it is [except]. */
@@ -952,7 +700,7 @@ public class GaplessController(
         val asset = shownAsset ?: return
         val item = shownItem ?: return
         if (item.playbackId != except.playbackId) {
-            eventSink.tryEmit(GaplessEvent.Ended(asset, item.playbackId, cutId = except.cutId))
+            _events.tryEmit(GaplessEvent.Ended(asset, item.playbackId, cutId = except.cutId))
         }
     }
 
@@ -982,16 +730,6 @@ public class GaplessController(
         hasAssetTimeline = true
         val position = timeline!!.expectedPositionAt(clock.nowMs() + JOIN_AHEAD_MS, asset.durationMs ?: 0L)
         if (position > 0) startPositionMs = position
-    }
-
-    /** A video on screen kept by a layout that stated its timeline again takes the new one. */
-    private fun retime(asset: GaplessAsset) {
-        val own = (asset as? GaplessAsset.Video)?.timeline ?: return
-        val item = currentItem as? PlaybackItem.Video ?: return
-        if (item.timeline?.startAtMs != own.startAtMs || item.timeline?.loop != own.loop) {
-            item.timeline = VideoTimeline(clock, own.startAtMs, own.loop)
-            item.hasAssetTimeline = true
-        }
     }
 
     /** The item [assetForId] finds the asset of. */
@@ -1048,47 +786,47 @@ public class GaplessController(
         }
     }
 
-    private fun toPlaybackItem(g: GaplessAsset): PlaybackItem {
-        val framing = Framing(g.fit, g.backgroundColor, g.placement)
-        val item = when (g) {
+    private fun toPlaybackItem(asset: GaplessAsset): PlaybackItem {
+        val framing = Framing(asset.fit, asset.backgroundColor, asset.placement)
+        val item = when (asset) {
             is GaplessAsset.Video -> PlaybackItem.Video(
-                uri = g.uri,
-                mimeType = g.mimeType,
-                sizeHint = ContentSize.of(g.width, g.height),
-                volume = g.volume,
-                durationMs = g.durationMs,
+                uri = asset.uri,
+                mimeType = asset.mimeType,
+                sizeHint = ContentSize.of(asset.width, asset.height),
+                volume = asset.volume,
+                durationMs = asset.durationMs,
                 framing = framing,
-                requestHeaders = g.requestHeaders,
-                rtspOverTcp = g.rtspTransport == GaplessRtspTransport.Tcp,
+                requestHeaders = asset.requestHeaders,
+                rtspOverTcp = asset.rtspTransport == GaplessRtspTransport.Tcp,
             ).also { item ->
-                g.startPositionMs?.takeIf { it > 0 }?.let { item.startPositionMs = it }
-                item.followTimelineOf(g)
+                asset.startPositionMs?.takeIf { it > 0 }?.let { item.startPositionMs = it }
+                item.followTimelineOf(asset)
             }
             is GaplessAsset.Image -> PlaybackItem.Image(
-                model = g.uri,
+                model = asset.uri,
                 framing = framing,
-                animationLoops = g.animationLoops,
-                requestHeaders = g.requestHeaders,
+                animationLoops = asset.animationLoops,
+                requestHeaders = asset.requestHeaders,
             )
             is GaplessAsset.Web -> PlaybackItem.Web(
-                url = g.uri,
-                refreshIntervalMs = g.refreshIntervalMs ?: 0L,
-                javaScript = g.javaScript?.takeIf { it.isNotBlank() },
-                javaScriptOrigins = g.javaScriptOrigins ?: defaultScriptOrigins(g.uri),
-                waitForReady = g.waitForPageReady,
-                muted = g.muted,
-                viewport = ContentSize.of(g.viewportWidth, g.viewportHeight),
+                url = asset.uri,
+                refreshIntervalMs = asset.refreshIntervalMs ?: 0L,
+                javaScript = asset.javaScript?.takeIf { it.isNotBlank() },
+                javaScriptOrigins = asset.javaScriptOrigins ?: defaultScriptOrigins(asset.uri),
+                waitForReady = asset.waitForPageReady,
+                muted = asset.muted,
+                viewport = ContentSize.of(asset.viewportWidth, asset.viewportHeight),
                 framing = framing,
-                requestHeaders = g.requestHeaders,
+                requestHeaders = asset.requestHeaders,
             )
-            is GaplessAsset.Content -> PlaybackItem.Content(content = g.content, framing = framing)
+            is GaplessAsset.Content -> PlaybackItem.Content(content = asset.content, framing = framing)
             is GaplessAsset.Input -> PlaybackItem.Input(
-                inputId = g.inputId,
-                volume = g.volume,
+                inputId = asset.inputId,
+                volume = asset.volume,
                 framing = framing,
             )
         }
-        item.assetId = g.id
+        item.assetId = asset.id
         return item
     }
 

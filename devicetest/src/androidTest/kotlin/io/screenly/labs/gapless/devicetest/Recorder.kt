@@ -14,16 +14,16 @@ import java.util.concurrent.atomic.AtomicInteger
  * controller's events, the plays the scenario made and every refresh of the app's window.
  */
 @OptIn(GaplessDiagnosticsApi::class)
-class Recorder : GaplessDiagnostics {
-    data class Release(val layer: Int, val playbackId: UUID?, val ptsUs: Long, val releaseNs: Long)
-    data class Shown(val layer: Int, val releaseNs: Long, val shownNs: Long)
-    data class Cut(val layer: Int, val playbackId: UUID, val kind: GaplessDiagnostics.Cut, val reason: String?, val atNs: Long)
-    data class Counts(val layer: Int, val playbackId: UUID, val rendered: Int, val dropped: Int, val skipped: Int, val maxConsecutiveDropped: Int)
-    data class Decoder(val layer: Int, val name: String, val opened: Boolean, val initMs: Long, val atNs: Long)
+class Recorder {
+    data class Release(val player: Int, val playbackId: UUID?, val ptsUs: Long, val releaseNs: Long)
+    data class Shown(val player: Int, val releaseNs: Long, val shownNs: Long)
+    data class Cut(val player: Int, val playbackId: UUID, val kind: GaplessDiagnostics.Cut, val reason: String?, val atNs: Long)
+    data class Counts(val player: Int, val playbackId: UUID, val rendered: Int, val dropped: Int, val skipped: Int, val maxConsecutiveDropped: Int)
+    data class Decoder(val player: Int, val name: String, val opened: Boolean, val initMs: Long, val atNs: Long)
     data class Event(val event: GaplessEvent, val atNs: Long)
 
     /** A play() the scenario made: [assetId] was due on screen at [dueNs]. */
-    data class Play(val layer: Int, val assetId: String, val dueNs: Long)
+    data class Play(val player: Int, val assetId: String, val dueNs: Long)
 
     val releases = ConcurrentLinkedQueue<Release>()
     /** Frames a TextureView drew, from the view; [Shown.shownNs] is the refresh after the draw. */
@@ -57,37 +57,40 @@ class Recorder : GaplessDiagnostics {
 
     @Volatile private var recording = false
 
-    override fun onVideoFrameReleased(layer: Int, playbackId: UUID?, presentationTimeUs: Long, releaseTimeNs: Long) {
-        if (recording) releases += Release(layer, playbackId, presentationTimeUs, releaseTimeNs)
-    }
+    /** What [player]'s GaplessPlayer reports, recorded as that player's. Give each player its own. */
+    fun forPlayer(player: Int): GaplessDiagnostics = object : GaplessDiagnostics {
+        override fun onVideoFrameReleased(playbackId: UUID?, presentationTimeUs: Long, releaseTimeNs: Long) {
+            if (recording) releases += Release(player, playbackId, presentationTimeUs, releaseTimeNs)
+        }
 
-    override fun onVideoFrameDrawn(layer: Int, releaseTimeNs: Long, frameTimeNs: Long) {
-        if (recording) drawn += Shown(layer, releaseTimeNs, frameTimeNs)
-    }
+        override fun onVideoFrameDrawn(releaseTimeNs: Long, frameTimeNs: Long) {
+            if (recording) drawn += Shown(player, releaseTimeNs, frameTimeNs)
+        }
 
-    override fun onVideoFrameShown(layer: Int, releaseTimeNs: Long, shownNs: Long) {
-        if (recording) rendered += Shown(layer, releaseTimeNs, shownNs)
-    }
+        override fun onVideoFrameShown(releaseTimeNs: Long, shownNs: Long) {
+            if (recording) rendered += Shown(player, releaseTimeNs, shownNs)
+        }
 
-    override fun onVideoCut(layer: Int, playbackId: UUID, cut: GaplessDiagnostics.Cut, reason: String?) {
-        if (recording) cuts += Cut(layer, playbackId, cut, reason, System.nanoTime())
-    }
+        override fun onVideoCut(playbackId: UUID, cut: GaplessDiagnostics.Cut, reason: String?) {
+            if (recording) cuts += Cut(player, playbackId, cut, reason, System.nanoTime())
+        }
 
-    override fun onVideoFrameCounts(layer: Int, playbackId: UUID, rendered: Int, dropped: Int, skipped: Int, maxConsecutiveDropped: Int) {
-        if (recording) counts += Counts(layer, playbackId, rendered, dropped, skipped, maxConsecutiveDropped)
-    }
+        override fun onVideoFrameCounts(playbackId: UUID, rendered: Int, dropped: Int, skipped: Int, maxConsecutiveDropped: Int) {
+            if (recording) counts += Counts(player, playbackId, rendered, dropped, skipped, maxConsecutiveDropped)
+        }
 
-    override fun onVideoDecoder(layer: Int, name: String, opened: Boolean, initMs: Long) {
-        if (opened) decodersOpen.incrementAndGet() else decodersOpen.decrementAndGet()
-        if (recording) decoders += Decoder(layer, name, opened, initMs, System.nanoTime())
+        override fun onVideoDecoder(name: String, opened: Boolean, initMs: Long) {
+            if (opened) decodersOpen.incrementAndGet() else decodersOpen.decrementAndGet()
+            if (recording) decoders += Decoder(player, name, opened, initMs, System.nanoTime())
+        }
     }
 
     fun event(event: GaplessEvent) {
         if (recording) events += Event(event, System.nanoTime())
     }
 
-    fun play(layer: Int, assetId: String, dueNs: Long) {
-        plays += Play(layer, assetId, dueNs)
+    fun play(player: Int, assetId: String, dueNs: Long) {
+        plays += Play(player, assetId, dueNs)
     }
 
     fun mode(width: Int, height: Int, hz: Float) {

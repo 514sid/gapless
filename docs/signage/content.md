@@ -40,7 +40,7 @@ Measured on TextureView, six cuts each, on 2026-12-12:
 
 The first number is how long the outgoing clip's last frame stayed up beyond its own duration (95th percentile); the second is the most frames of the new clip that never showed in its first half second, at any cut.
 
-Streams (HLS, DASH, RTSP), clips with other request headers, a change between sound and muted, and clips played by a trigger long before the current one ends don't queue; see [Reusing one decoder](../reference/layers.md#reusing-one-decoder).
+Streams (HLS, DASH, RTSP), clips with other request headers, a change between sound and muted, and clips played by a trigger long before the current one ends don't queue; see [Reusing one decoder](../reference/players.md#reusing-one-decoder).
 
 One way to encode alike, with ffmpeg:
 
@@ -55,7 +55,7 @@ Transcode at upload, in your content pipeline, rather than hoping users export a
 
 ## Images
 
-- JPEG, PNG, WebP, GIF, animated WebP and SVG all play. Images are decoded at the layer's size, so a large photo costs decode time but not memory, and an 8000x6000 JPEG plays.
+- JPEG, PNG, WebP, GIF, animated WebP and SVG all play. Images are decoded at the player's size, so a large photo costs decode time but not memory, and an 8000x6000 JPEG plays.
 - A GIF or animated WebP loops by its own count, or by the asset's `animationLoops`. `Completed` comes when it stops.
 - EXIF rotation is applied.
 - Very wide or tall images are scaled to at most 4096 pixels on their long side before display.
@@ -66,7 +66,7 @@ Transcode at upload, in your content pipeline, rather than hoping users export a
 - The page gets the WebView's own user agent, so some sites serve their mobile layout. Set `userAgent` if you need the desktop one.
 - A page that loads data before it's presentable can say when it's ready; see [Showing a page only when it is ready](../reference/web.md#showing-a-page-only-when-it-is-ready).
 - A page that plays its own video uses a decoder too, which counts against the device even though the library doesn't manage it.
-- An overlay page (lower third, clock, ticker) sets no background on `html` and `body` and is played with a fully transparent `backgroundColor`, so the layers below show through. See `backgroundColor` under [`GaplessAsset`](../reference/assets.md).
+- An overlay page (lower third, clock, ticker) sets no background on `html` and `body` and is played with a fully transparent `backgroundColor`, so whatever is beneath it shows through, such as another player under it in a `Box`. See `backgroundColor` under [`GaplessAsset`](../reference/assets.md).
 - Video with transparency has to play inside such a page, as a WebM with VP9 alpha in a `<video>` tag. A video asset is always opaque, whatever it was encoded with.
 
 ## App content
@@ -78,7 +78,7 @@ Transcode at upload, in your content pipeline, rather than hoping users export a
 ## TV inputs
 
 - An HDMI input shows as a `GaplessAsset.Input` on TVs whose maker provides a TV input service. Check `TvInputManager.getTvInputList` on the target model before planning a layout around one; sticks and boxes have none.
-- It sits beneath every other layer, so put pages and images around it or over it, never under it.
+- It's drawn beneath everything else in the window, other players included, so put pages and images around it or over it, never under it.
 - Turn HDMI-CEC off on the device feeding the input. Otherwise it can switch the TV to its own input app and push your app off the screen. See [TV inputs](../reference/assets.md#tv-inputs).
 
 ## Live streams

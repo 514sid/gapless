@@ -25,7 +25,7 @@ class Analysis(private val scenario: Scenario, private val run: ScenarioRunner.R
     val screens: List<Pair<String, IntArray>> get() = run.screens
 
     data class Clip(
-        val layer: Int,
+        val player: Int,
         val assetId: String,
         val playbackId: UUID,
         val fps: Int,
@@ -70,7 +70,7 @@ class Analysis(private val scenario: Scenario, private val run: ScenarioRunner.R
     )
 
     data class Cut(
-        val layer: Int,
+        val player: Int,
         val from: String,
         val to: String,
         /** How the engine made it, for a video; the kind of asset otherwise. */
@@ -91,7 +91,7 @@ class Analysis(private val scenario: Scenario, private val run: ScenarioRunner.R
 
     private val recorder = run.recorder
     private val starts = recorder.events.mapNotNull { it.event as? GaplessEvent.Started }
-    private val playsByLayer = recorder.plays.groupBy { it.layer }.mapValues { (_, p) -> p.sortedBy { it.dueNs } }
+    private val playsByPlayer = recorder.plays.groupBy { it.player }.mapValues { (_, p) -> p.sortedBy { it.dueNs } }
 
     /**
      * The frames released, each put to the clip it belongs to. On one decoder the next clip's first
@@ -100,7 +100,7 @@ class Analysis(private val scenario: Scenario, private val run: ScenarioRunner.R
      */
     val releases: List<Recorder.Release> = run {
         val next = HashMap<UUID, UUID>()
-        for ((_, plays) in playsByLayer) {
+        for ((_, plays) in playsByPlayer) {
             val ids = plays.mapNotNull { p -> starts.firstOrNull { it.asset.id == p.assetId }?.takeIf { isVideo(p.assetId) }?.playbackId }
             ids.zipWithNext { a, b -> next[a] = b }
         }
@@ -120,16 +120,16 @@ class Analysis(private val scenario: Scenario, private val run: ScenarioRunner.R
             if (id == r.playbackId) r else r.copy(playbackId = id)
         }
     }
-    private val releaseOf = releases.associateBy { it.layer to it.releaseNs }
+    private val releaseOf = releases.associateBy { it.player to it.releaseNs }
 
-    /** Where each layer's shown frames come from: drawn views where there are any, codec reports otherwise. */
-    /** The layers played: a scenario of layout steps lists none up front. */
-    private val layers: List<Int> = (recorder.plays.map { it.layer } + scenario.layers.indices).distinct().sorted()
+    /** Where each player's shown frames come from: drawn views where there are any, codec reports otherwise. */
+    /** The players played: a scenario of layout steps lists none up front. */
+    private val players: List<Int> = (recorder.plays.map { it.player } + scenario.players.indices).distinct().sorted()
 
-    val frameSource: Map<Int, String> = layers.associateWith { layer ->
+    val frameSource: Map<Int, String> = players.associateWith { player ->
         when {
-            recorder.drawn.any { it.layer == layer } -> "drawn"
-            recorder.rendered.any { it.layer == layer } -> "codec"
+            recorder.drawn.any { it.player == player } -> "drawn"
+            recorder.rendered.any { it.player == player } -> "codec"
             else -> "none"
         }
     }
@@ -164,14 +164,14 @@ class Analysis(private val scenario: Scenario, private val run: ScenarioRunner.R
 
     /** The frames shown, by clip, in the order shown. */
     private val shownByClip: Map<UUID, List<Frame>> = run {
-        val all = layers.flatMap { layer ->
-            val source = when (frameSource[layer]) {
+        val all = players.flatMap { player ->
+            val source = when (frameSource[player]) {
                 "drawn" -> recorder.drawn
                 "codec" -> recorder.rendered
                 else -> emptyList()
             }
-            source.filter { it.layer == layer }.mapNotNull { s ->
-                val r = releaseOf[layer to s.releaseNs] ?: return@mapNotNull null
+            source.filter { it.player == player }.mapNotNull { s ->
+                val r = releaseOf[player to s.releaseNs] ?: return@mapNotNull null
                 val id = r.playbackId ?: return@mapNotNull null
                 id to Frame(r.ptsUs, r.releaseNs, s.shownNs)
             }
@@ -183,18 +183,18 @@ class Analysis(private val scenario: Scenario, private val run: ScenarioRunner.R
 
     private fun startOf(assetId: String) = starts.firstOrNull { it.asset.id == assetId }
 
-    private fun isVideo(assetId: String) = Media.sampleOf(assetId).kind == GaplessAsset.Kind.Video
+    private fun isVideo(assetId: String) = Media.sampleOf(assetId).kind == Media.Kind.Video
 
-    val clips: List<Clip> = playsByLayer.flatMap { (layer, plays) ->
+    val clips: List<Clip> = playsByPlayer.flatMap { (player, plays) ->
         plays.mapIndexedNotNull { i, play ->
             if (!isVideo(play.assetId)) return@mapIndexedNotNull null
             val start = startOf(play.assetId) ?: return@mapIndexedNotNull null
             val until = plays.getOrNull(i + 1)?.dueNs ?: Long.MAX_VALUE
-            clip(layer, play.assetId, start.playbackId, until)
+            clip(player, play.assetId, start.playbackId, until)
         }
     }
 
-    private fun clip(layer: Int, assetId: String, id: UUID, untilNs: Long): Clip {
+    private fun clip(player: Int, assetId: String, id: UUID, untilNs: Long): Clip {
         val fps = Media.sampleOf(assetId).fps
         val frameNs = stutterNs(fps) / 1.5
         val released = releases.filter { it.playbackId == id }.sortedBy { it.releaseNs }.distinctBy { it.ptsUs }
@@ -203,8 +203,8 @@ class Analysis(private val scenario: Scenario, private val run: ScenarioRunner.R
         val skipped = counts.takeIf { it.isNotEmpty() }?.sumOf { it.skipped }
         val maxConsecutive = counts.maxOfOrNull { it.maxConsecutiveDropped }
         val shown = shownByClip[id].orEmpty()
-        if (frameSource[layer] == "none" || shown.isEmpty()) {
-            return Clip(layer, assetId, id, fps, released.size, if (frameSource[layer] == "none") null else 0, null, null, null, null, null, null, dropped, skipped, maxConsecutive)
+        if (frameSource[player] == "none" || shown.isEmpty()) {
+            return Clip(player, assetId, id, fps, released.size, if (frameSource[player] == "none") null else 0, null, null, null, null, null, null, dropped, skipped, maxConsecutive)
         }
         val first = shown.first()
         // Up to the next cut: after it the last frame stays up on purpose.
@@ -216,7 +216,7 @@ class Analysis(private val scenario: Scenario, private val run: ScenarioRunner.R
         val shownPts = shown.map { it.ptsUs }.toSet()
         val settledPts = first.ptsUs + START_NS / 1_000
         return Clip(
-            layer, assetId, id, fps,
+            player, assetId, id, fps,
             released = released.size,
             shown = shown.size,
             notShown = released.filter { it.releaseNs in first.releaseNs..last.releaseNs && it.ptsUs >= settledPts }.let { window ->
@@ -270,7 +270,7 @@ class Analysis(private val scenario: Scenario, private val run: ScenarioRunner.R
     }
 
 
-    val cuts: List<Cut> = playsByLayer.flatMap { (layer, plays) ->
+    val cuts: List<Cut> = playsByPlayer.flatMap { (player, plays) ->
         plays.zipWithNext { prev, next ->
             val nextStart = startOf(next.assetId)
             val prevStart = startOf(prev.assetId)
@@ -288,7 +288,7 @@ class Analysis(private val scenario: Scenario, private val run: ScenarioRunner.R
             } else null
             val lost = nextStart?.let { s -> clips.firstOrNull { it.playbackId == s.playbackId }?.lostAtStart }
             Cut(
-                layer, prev.assetId, next.assetId, kind, engineCut?.reason,
+                player, prev.assetId, next.assetId, kind, engineCut?.reason,
                 lateMs = lateMs,
                 extraFreezeMs = extraFreeze,
                 lostAtStart = lost,
@@ -321,7 +321,7 @@ class Analysis(private val scenario: Scenario, private val run: ScenarioRunner.R
     val unseenClips: List<String> = clips.filter { c ->
         c.shown == 0 && c.assetId.substringBefore('#') !in scenario.failing &&
             !Media.sample(c.assetId.substringBefore('#')).soundOnly &&
-            playsByLayer[c.layer].orEmpty().none { it.assetId == c.assetId && isExcused(it.dueNs) }
+            playsByPlayer[c.player].orEmpty().none { it.assetId == c.assetId && isExcused(it.dueNs) }
     }.map { it.assetId }
 
     /** The controller's events, in order. */
@@ -373,9 +373,9 @@ class Analysis(private val scenario: Scenario, private val run: ScenarioRunner.R
 
     /**
      * When each asset of sample [sample] was on screen: from its cut being due to the next cut on
-     * its layer, or the end of the run.
+     * its player, or the end of the run.
      */
-    fun onScreen(sample: String): List<LongRange> = playsByLayer.values.flatMap { plays ->
+    fun onScreen(sample: String): List<LongRange> = playsByPlayer.values.flatMap { plays ->
         plays.mapIndexedNotNull { i, p ->
             if (p.assetId.substringBefore('#') != sample) return@mapIndexedNotNull null
             p.dueNs until (plays.getOrNull(i + 1)?.dueNs ?: Long.MAX_VALUE)
@@ -394,8 +394,8 @@ class Analysis(private val scenario: Scenario, private val run: ScenarioRunner.R
     /** How many times [assetId] was reported started. */
     fun startsOf(assetId: String): Int = events.count { it is GaplessEvent.Started && it.asset.id == assetId }
 
-    /** How many video decoders layer [layer] opened. */
-    fun decodersOpenedOn(layer: Int): Int = recorder.decoders.count { it.layer == layer && it.opened }
+    /** How many video decoders player [player] opened. */
+    fun decodersOpenedOn(player: Int): Int = recorder.decoders.count { it.player == player && it.opened }
 
     /** Display mode changes while playing, as width x height @ Hz. */
     val modeChanges: List<String> = recorder.modes.toList().zipWithNext().filter { (a, b) ->

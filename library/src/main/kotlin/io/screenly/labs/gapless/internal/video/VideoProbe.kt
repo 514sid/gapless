@@ -8,30 +8,30 @@ import io.screenly.labs.gapless.GaplessDiagnostics
 import io.screenly.labs.gapless.GaplessDiagnosticsApi
 import java.util.UUID
 
-/** Reports one layer's video engine to the host's [GaplessDiagnostics]. */
-internal class LayerProbe(private val sink: GaplessDiagnostics, private val layer: Int) {
+/** Reports a player's video engine to the host's [GaplessDiagnostics]. */
+internal class VideoProbe(private val sink: GaplessDiagnostics) {
 
     enum class Cut { Seamless, Hard, Queued, Seek }
 
     fun frameReleased(playbackId: UUID?, presentationTimeUs: Long, releaseTimeNs: Long) =
-        sink.onVideoFrameReleased(layer, playbackId, presentationTimeUs, releaseTimeNs)
+        sink.onVideoFrameReleased(playbackId, presentationTimeUs, releaseTimeNs)
 
-    fun frameShown(releaseTimeNs: Long, shownNs: Long) = sink.onVideoFrameShown(layer, releaseTimeNs, shownNs)
+    fun frameShown(releaseTimeNs: Long, shownNs: Long) = sink.onVideoFrameShown(releaseTimeNs, shownNs)
 
     fun cut(playbackId: UUID, cut: Cut, reason: String? = null) =
-        sink.onVideoCut(layer, playbackId, GaplessDiagnostics.Cut.valueOf(cut.name), reason)
+        sink.onVideoCut(playbackId, GaplessDiagnostics.Cut.valueOf(cut.name), reason)
 
     fun frameCounts(playbackId: UUID, rendered: Int, dropped: Int, skipped: Int, maxConsecutiveDropped: Int) =
-        sink.onVideoFrameCounts(layer, playbackId, rendered, dropped, skipped, maxConsecutiveDropped)
+        sink.onVideoFrameCounts(playbackId, rendered, dropped, skipped, maxConsecutiveDropped)
 
-    fun decoder(name: String, opened: Boolean, initMs: Long) = sink.onVideoDecoder(layer, name, opened, initMs)
+    fun decoder(name: String, opened: Boolean, initMs: Long) = sink.onVideoDecoder(name, opened, initMs)
 
     /**
      * Follows the frames drawn by whichever TextureView [visible] gives, on every refresh, until
      * [stop] is given the watch this returns. A view's texture timestamp changes when it draws a
      * new frame, to that frame's release time; read at the refresh after.
      *
-     * A layer's players can be rebuilt, and the new engine starts its watch before the old one is
+     * A player's ExoPlayers can be rebuilt, and the new engine starts its watch before the old one is
      * released, so each engine stops only its own.
      */
     fun watchTextures(visible: () -> TextureView?): Any {
@@ -44,7 +44,7 @@ internal class LayerProbe(private val sink: GaplessDiagnostics, private val laye
                 val stamp = view?.surfaceTexture?.timestamp ?: 0L
                 // A view that has just come on screen shows the frame it holds from now, so that
                 // counts as drawn too.
-                if (stamp != 0L && (view !== lastView || stamp != last)) sink.onVideoFrameDrawn(layer, stamp, frameTimeNanos)
+                if (stamp != 0L && (view !== lastView || stamp != last)) sink.onVideoFrameDrawn(stamp, frameTimeNanos)
                 last = stamp
                 lastView = view
                 Choreographer.getInstance().postFrameCallback(this)

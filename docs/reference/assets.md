@@ -11,15 +11,15 @@ fit             = GaplessFit.Contain,   // Contain (default), Cover, Stretch or 
 backgroundColor = 0xFF000000.toInt(),   // ARGB colour of the bars around content that doesn't fill the player
 requestHeaders  = mapOf("Authorization" to "Bearer ..."), // sent with the asset's requests
 placement       = GaplessPlacement.Full, // the part of the player it fills, as fractions; the default is all of it
-layer           = 0,                    // assets in different layers show at the same time
 revision        = 0,                    // bump to make an otherwise unchanged asset count as new
 ```
 
 Two assets are the same when they are equal in every field, `revision` included, except a `Content`'s
 composable and a video's `timeline` and `startPositionMs`, which say where it plays from rather than what
-it is. That decides two things: `play(list)` keeps an asset that is the same as the one on screen in
-its layer, and `play` cuts to a staged asset only if it is the same as the one played. A staged asset with
-the same `id` but anything else changed, a new `uri` say, is loaded again rather than cut to.
+it is. `play` cuts to a staged asset only if it is the same as the one played. A staged asset with the
+same `id` but anything else changed, a new `uri` say, is loaded again rather than cut to. An app that changes
+several players at once uses the same comparison to leave alone a player whose asset hasn't changed; see
+[Changing the whole layout](players.md#changing-the-whole-layout).
 
 The rest belong to one type:
 
@@ -59,14 +59,13 @@ type.
 If your content source gives you MIME types, `GaplessAsset.kindOf(mimeType)` says which type plays it:
 `Kind.Video` for `video/*` and stream types, `Kind.Image` for `image/*`, `Kind.Web` for `text/html` and
 `application/xhtml+xml`, or null for anything else. It ignores case and parameters such as `; charset=utf-8`.
-It never returns `Kind.Input` or `Kind.Content`, which exist for `layerKinds`.
 
 ```kotlin
 val asset = when (GaplessAsset.kindOf(item.mimeType)) {
     GaplessAsset.Kind.Video -> GaplessAsset.Video(item.id, item.url, mimeType = item.mimeType)
     GaplessAsset.Kind.Image -> GaplessAsset.Image(item.id, item.url)
     GaplessAsset.Kind.Web -> GaplessAsset.Web(item.id, item.url, refreshIntervalMs = 60_000)
-    GaplessAsset.Kind.Input, GaplessAsset.Kind.Content, null -> return // not something the player shows
+    null -> return // not something the player shows
 }
 ```
 
@@ -137,17 +136,18 @@ white bars while the video after it keeps black ones. Web pages follow both fiel
 and `viewportHeight` (see [Laying a page out at its own size](web.md#laying-a-page-out-at-its-own-size)), and otherwise fill the player.
 A page that sets no background of its own shows on white, as in a browser; `backgroundColor` only colours the bars around it.
 
-A fully transparent `backgroundColor`, such as `android.graphics.Color.TRANSPARENT`, makes the asset see-through, so the
-layers below show wherever it draws nothing. That is how to lay a lower third, a clock or a ticker over a video in a
-lower layer: a page whose `html` and `body` set no background, or `background: transparent`, played with
-`backgroundColor = Color.TRANSPARENT` in a higher layer. An image with transparency works the same way.
+A fully transparent `backgroundColor`, such as `android.graphics.Color.TRANSPARENT`, makes the asset see-through, so
+whatever is beneath the player shows wherever it draws nothing. That is how to lay a lower third, a clock or a ticker over
+a video: a page whose `html` and `body` set no background, or `background: transparent`, played with
+`backgroundColor = Color.TRANSPARENT` in a player stacked over the video's (see [Several players](players.md)). An image
+with transparency works the same way.
 
 A video asset is always opaque, even one encoded with alpha and played with a transparent `backgroundColor`: Android's
 decoders drop the alpha plane of VP9 and HEVC, and Media3 has no support for it
 ([androidx/media#1388](https://github.com/androidx/media/issues/1388)). For an animated overlay with transparency, play
 a WebM with VP9 alpha in a `<video autoplay muted loop>` tag inside a see-through page. The WebView decodes the alpha
 itself. That video uses a decoder the library doesn't count, and it can't sit above a SurfaceView video, which is
-always beneath other layers.
+always beneath every other view in the window.
 
 **Animated images and SVG.** GIF, animated WebP and SVG load like any other image. Animated WebP needs
 Android 9 or newer; older versions show its first frame. An animation always starts from its first frame when
@@ -178,59 +178,56 @@ decide what to keep and when to delete it.
 ## App content
 
 `GaplessAsset.Content` shows a composable from the app as an asset: a clock, a queue panel, a menu board, the
-song now playing. It is placed, layered and cut to like any other asset, and it costs far less than a web page
+song now playing. It is placed and cut to like any other asset, and it costs far less than a web page
 on a low-end stick: no WebView, no renderer process, no page load.
 
 ```kotlin
 // One object for as long as the playlist uses it; see below.
-val clock = GaplessAsset.Content("clock", content = { Clock() }, placement = GaplessPlacement(x = 0.7f, width = 0.3f), layer = 1)
+val clock = GaplessAsset.Content("clock", content = { Clock() }, placement = GaplessPlacement(x = 0.7f, width = 0.3f))
 
-controller.play(listOf(
-    GaplessAsset.Video("promo", "https://example.com/promo.mp4", placement = GaplessPlacement(width = 0.7f)),
-    clock,
-))
+// Each in its own player, stacked over the other; see Several players.
+promoController.play(GaplessAsset.Video("promo", "https://example.com/promo.mp4", placement = GaplessPlacement(width = 0.7f)))
+clockController.play(clock)
 ```
 
 - The app keeps what it shows current itself, from its own state or data source. The library only places it,
   cuts to it and reports it.
-- It is staged like an image: composed out of sight in the layer's second slot when prepared, so the cut to
+- It is staged like an image: composed out of sight in the player's second slot when prepared, so the cut to
   it is seamless. `Started` comes once it has been drawn.
 - It fills its `placement` on its `backgroundColor`, clipped to that area. `fit` has no effect; size the
   composable to its space yourself.
-- Two `Content` assets with the same `id`, `revision`, `backgroundColor`, `placement` and `layer` count as the
-  same whatever their composable, so building one afresh at every `play(list)` call is fine: the one on
-  screen stays, with the composable it was first given. Bump `revision` to replace it with a new composable.
+- Two `Content` assets with the same `id`, `revision`, `backgroundColor` and `placement` count as the
+  same whatever their composable, so building one afresh for each `prepareNext` and `play` is fine: a staged
+  one is still cut to. Bump `revision` to count it as new.
 - The composable runs in the player's composition, so it sees the app's `CompositionLocal`s, such as its theme.
 - It draws above SurfaceView video, like images and pages, and it rotates with the player.
 
 ## TV inputs
 
 On a TV, `GaplessAsset.Input` shows one of its inputs live, such as an HDMI port with a set-top box on it, in
-a layer like any other asset. Signage around live TV is the usual use: the input in one part of the screen,
-pages and images in the rest.
+a player like any other asset. Signage around live TV is the usual use: the input in one part of the screen,
+pages and images in the rest, each part a player of its own.
 
 ```kotlin
 val manager = context.getSystemService(TvInputManager::class.java)
 val hdmi = manager?.tvInputList?.firstOrNull { it.type == TvInputInfo.TYPE_HDMI && it.parentId == null } ?: return
 
-controller.play(listOf(
-    GaplessAsset.Input("live-tv", inputId = hdmi.id, volume = 1f, placement = GaplessPlacement(width = 0.75f)),
-    GaplessAsset.Web("side", "https://example.com/side", placement = GaplessPlacement(x = 0.75f, width = 0.25f), layer = 1),
-))
+tvController.play(GaplessAsset.Input("live-tv", inputId = hdmi.id, volume = 1f))
+sideController.play(GaplessAsset.Web("side", "https://example.com/side"))
+// laid out with Compose: Row { GaplessPlayer(tvController, Modifier.weight(3f)); GaplessPlayer(sideController, Modifier.weight(1f)) }
 ```
 
 - Only devices whose maker ships a TV input service have inputs. Most TVs do; sticks and boxes don't. An
   input the device doesn't list is reported as an error at its cut. Only passthrough inputs (HDMI,
   composite) can be shown, not tuner channels. An HDMI device that HDMI-CEC knows also appears as its own
   input under its port, named after the device; either id shows that port.
-- An input can't be staged: tuning one takes the TV's video path. At its cut the layer keeps showing what it
+- An input can't be staged: tuning one takes the TV's video path. At its cut the player keeps showing what it
   showed until the input's picture arrives, then `Started` follows. On the TCL TV tested this took 0.55 to
   0.86 s. An input with no picture after 10 seconds, or one that loses its picture later, is reported with
   `PlaybackError`.
-- Playing the same input again, as `play(list)` does for a layer whose asset didn't change, keeps it tuned
-  and reports `Started` at once.
-- The input is a SurfaceView, so like SurfaceView video it is drawn beneath every other layer, wherever it
-  is placed, and it can't be shown in a rotated player. Only one input can be shown at a time.
+- Playing the same input again keeps it tuned and reports `Started` at once.
+- The input is a SurfaceView, so like SurfaceView video it is drawn beneath every other view in the window,
+  whichever player it is in, and it can't be shown in a rotated player. Only one input can be shown at a time.
 - `volume` defaults to 0, as for video. The TV routes the input's sound itself.
 - Another device on the same TV can take the screen back with HDMI-CEC: a stick that announces itself as
   the active source when the TV switches to its port makes the TV open its own input app over yours.

@@ -30,9 +30,12 @@ object Media {
     private const val ROOT = "file:///android_asset/samples/"
 
     /** A file and what is known about it. [fps] is 0 for an image or a page. */
+    /** What plays a sample: one of the library's asset types, or the app's own Compose content. */
+    enum class Kind { Video, Image, Web, Content }
+
     data class Sample(
         val file: String,
-        val kind: GaplessAsset.Kind,
+        val kind: Kind,
         val mime: String,
         val width: Int = 0,
         val height: Int = 0,
@@ -66,8 +69,8 @@ object Media {
         "hevc_3840x1600" to video("hevc_3840x1600p30_ultrawide.mp4", "video/mp4", 3840, 1600, 30),
         "short_a" to video("short_a_1s.mp4", "video/mp4", 1920, 1080, 30, 1_000),
         "short_b" to video("short_b_1s.mp4", "video/mp4", 1920, 1080, 30, 1_000),
-        "image_jpg" to Sample("image_1920x1080_jpg.jpg", GaplessAsset.Kind.Image, "image/jpeg", 1920, 1080, durationMs = 3_000),
-        "image_png" to Sample("image_1920x1080_png.png", GaplessAsset.Kind.Image, "image/png", 1920, 1080, durationMs = 3_000),
+        "image_jpg" to Sample("image_1920x1080_jpg.jpg", Kind.Image, "image/jpeg", 1920, 1080, durationMs = 3_000),
+        "image_png" to Sample("image_1920x1080_png.png", Kind.Image, "image/png", 1920, 1080, durationMs = 3_000),
         "image_alpha" to image("image_1920x1080_alpha_png.png", "image/png", 1920, 1080),
         "image_webp" to image("image_1920x1080_webp.webp", "image/webp", 1920, 1080),
         "image_portrait" to image("image_1080x1920_portrait_jpg.jpg", "image/jpeg", 1080, 1920),
@@ -77,18 +80,18 @@ object Media {
         "image_svg" to image("image_svg.svg", "image/svg+xml", 1920, 1080),
         // An animation of 1.2 s, looping for good, or played three times and then complete.
         "gif" to image("image_animated_gif.gif", "image/gif", 640, 360),
-        "gif_3_loops" to Sample("image_animated_gif.gif", GaplessAsset.Kind.Image, "image/gif", 640, 360, durationMs = 6_000, loops = 3),
+        "gif_3_loops" to Sample("image_animated_gif.gif", Kind.Image, "image/gif", 640, 360, durationMs = 6_000, loops = 3),
         "webp_animated" to image("image_animated_webp.webp", "image/webp", 640, 360),
         // A page that beeps twice a second.
-        "page_sound" to Sample("web_sound.html", GaplessAsset.Kind.Web, "text/html", durationMs = 4_000),
-        "page_script" to Sample("web_script_check.html", GaplessAsset.Kind.Web, "text/html", durationMs = 4_000),
-        "page_viewport" to Sample("web_viewport_check.html", GaplessAsset.Kind.Web, "text/html", durationMs = 4_000),
-        "page_timer" to Sample("web_timer.html", GaplessAsset.Kind.Web, "text/html", durationMs = 4_000),
-        "page_video" to Sample("web_video.html", GaplessAsset.Kind.Web, "text/html", durationMs = 16_000),
+        "page_sound" to Sample("web_sound.html", Kind.Web, "text/html", durationMs = 4_000),
+        "page_script" to Sample("web_script_check.html", Kind.Web, "text/html", durationMs = 4_000),
+        "page_viewport" to Sample("web_viewport_check.html", Kind.Web, "text/html", durationMs = 4_000),
+        "page_timer" to Sample("web_timer.html", Kind.Web, "text/html", durationMs = 4_000),
+        "page_video" to Sample("web_video.html", Kind.Web, "text/html", durationMs = 16_000),
         // A page that stops responding as it loads.
-        "page_hung" to Sample("broken_hung_web.html", GaplessAsset.Kind.Web, "text/html", durationMs = 4_000),
+        "page_hung" to Sample("broken_hung_web.html", Kind.Web, "text/html", durationMs = 4_000),
         // Loading this kills the page's renderer.
-        "page_crash" to Sample("chrome://crash", GaplessAsset.Kind.Web, "text/html", durationMs = 4_000),
+        "page_crash" to Sample("chrome://crash", Kind.Web, "text/html", durationMs = 4_000),
         "broken_garbage" to video("broken_garbage_mp4.mp4", "video/mp4", 1920, 1080, 30),
         "broken_truncated" to video("broken_truncated_mp4.mp4", "video/mp4", 1920, 1080, 30),
         "broken_missing" to video("broken_missing_mp4.mp4", "video/mp4", 1920, 1080, 30),
@@ -96,15 +99,15 @@ object Media {
         "audio_only_m4a" to video("broken_audio_only_m4a.m4a", "video/mp4", 1920, 1080, 30, 5_000).copy(soundOnly = true),
         "audio_only_mp3" to video("broken_audio_only_mp3.mp3", "video/mp4", 1920, 1080, 30, 5_000).copy(soundOnly = true),
         // A clock drawn in Compose by the app, played as a GaplessAsset.Content.
-        "app_clock" to Sample("", GaplessAsset.Kind.Content, "", durationMs = 3_000),
+        "app_clock" to Sample("", Kind.Content, "", durationMs = 3_000),
         // Above what any decoder declares it can play.
         "broken_8k" to video("broken_hevc_4320p.mp4", "video/mp4", 7680, 4320, 30),
     )
 
-    private fun image(file: String, mime: String, w: Int, h: Int) = Sample(file, GaplessAsset.Kind.Image, mime, w, h, durationMs = 3_000)
+    private fun image(file: String, mime: String, w: Int, h: Int) = Sample(file, Kind.Image, mime, w, h, durationMs = 3_000)
 
     private fun video(file: String, mime: String, w: Int, h: Int, fps: Int, durationMs: Long = 6_000) =
-        Sample(file, GaplessAsset.Kind.Video, mime, w, h, fps, durationMs)
+        Sample(file, Kind.Video, mime, w, h, fps, durationMs)
 
     fun sample(name: String): Sample = samples.getValue(name)
 
@@ -118,7 +121,6 @@ object Media {
     fun asset(
         name: String,
         n: Int,
-        layer: Int = 0,
         placement: GaplessPlacement = GaplessPlacement.Full,
         volume: Float = 0f,
         /** Whether the asset says how big the clip is, as an app that knows it would. */
@@ -130,15 +132,14 @@ object Media {
         val id = "$name#$n"
         val uri = if (s.file.contains("://")) s.file else ROOT + s.file
         return when (s.kind) {
-            GaplessAsset.Kind.Video -> GaplessAsset.Video(
+            Kind.Video -> GaplessAsset.Video(
                 id = id, uri = uri, mimeType = s.mime,
                 width = s.width.takeIf { sized }, height = s.height.takeIf { sized },
-                volume = volume, durationMs = durationMs, layer = layer, placement = placement,
+                volume = volume, durationMs = durationMs, placement = placement,
             )
-            GaplessAsset.Kind.Image -> GaplessAsset.Image(id = id, uri = uri, animationLoops = s.loops, layer = layer, placement = placement)
-            GaplessAsset.Kind.Web -> GaplessAsset.Web(id = id, uri = uri, layer = layer, placement = placement)
-            GaplessAsset.Kind.Content -> GaplessAsset.Content(id = id, content = appClock, layer = layer, placement = placement)
-            GaplessAsset.Kind.Input -> error("Sample \"$name\" can't be an input")
+            Kind.Image -> GaplessAsset.Image(id = id, uri = uri, animationLoops = s.loops, placement = placement)
+            Kind.Web -> GaplessAsset.Web(id = id, uri = uri, placement = placement)
+            Kind.Content -> GaplessAsset.Content(id = id, content = appClock, placement = placement)
         }
     }
 

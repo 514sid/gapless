@@ -428,7 +428,7 @@ HUNG_PAGE = """<!doctype html>
 
 
 # Two tracks for the background audio channel (GaplessAudio), with ID3 tags and cover art. They
-# aren't assets of a visual layer, so they stay out of the manifest; the sample app plays them
+# aren't assets of a player on screen, so they stay out of the manifest; the sample app plays them
 # with --es audio music. Both hold the same note at the joins, so a gap between them is a click.
 TRACKS = [
     dict(id="audio_track_a", title="Sample track A", artist="Gapless", album="Samples", notes=[440, 554, 659, 554], color=(40, 90, 160)),
@@ -741,7 +741,7 @@ def main():
     shutil.copy(os.path.join(ROOT, "samples", "web_timer.html"), args.out)
     assets.append(dict(id="web_timer", file="web_timer.html", mimeType="text/html",
                        durationMs=WEB_SECONDS * 1000))
-    # A lower third and a clock with nothing behind them, for laying over video in a lower layer.
+    # A lower third and a clock with nothing behind them, for laying over video in a player beneath.
     shutil.copy(os.path.join(ROOT, "samples", "web_lower_third.html"), args.out)
     assets.append(dict(id="web_lower_third", file="web_lower_third.html", mimeType="text/html",
                        background="#00000000", durationMs=WEB_SECONDS * 1000))
@@ -761,7 +761,7 @@ def main():
     with open(os.path.join(ROOT, "samples", "web_sound.html")) as fh:
         sound_page = fh.read()
     # web_video plays a clip inside the page, to check that a page's own video stays beneath the
-    # layers above it. Hand-written too.
+    # players above it. Hand-written too.
     with open(os.path.join(ROOT, "samples", "web_video.html")) as fh:
         video_page = fh.read()
     for name, page, extra in [

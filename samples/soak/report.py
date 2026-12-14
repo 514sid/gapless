@@ -9,8 +9,8 @@ reboots, playback events per asset, unexpected errors, what the video engine had
 decoders taken or refused, retries, stalls), the hold at each video cut, and how memory, threads
 and open files moved over the run.
 
-With two layers the sample app names the layer in front of each line ("[left] Started: ..."). The
-counts add the layers up, and the hold at a cut is worked out inside each layer.
+With two players the sample app names the player in front of each line ("[left] Started: ..."). The
+counts add the players up, and the hold at a cut is worked out inside each player.
 """
 
 import csv
@@ -29,7 +29,7 @@ WARMUP_S = 600  # Memory trends skip the first ten minutes, while caches fill.
 LINE = re.compile(r"^(\d\d-\d\d) (\d\d:\d\d:\d\d\.\d+) ([VDIWEF])/([^(]+)\(\s*(\d+)\): (.*)$")
 LOG_SILENCE_S = 30  # at least twice the longest asset, so only a log with gaps has one
 STARTED = re.compile(r"Started: (\S+) \[[^\]]+\], began (-?\d+)ms before this event")
-LAYER = re.compile(r"^\[(\w+)\] (.*)$")  # "[left] Started: ..." with two layers
+NAMED_PLAYER = re.compile(r"^\[(\w+)\] (.*)$")  # "[left] Started: ..." with two players
 SLOT_ERROR = re.compile(r"^Slot \d+ \(([^)]*)\): (ERROR_CODE_\w+)")
 LIMIT = re.compile(r"^DecoderLimitReached: (\S+), limit (\d+), (not played|played over the limit)")
 HARD_CUT = re.compile(r"^Slot \d+ \(([^)]*)\): hard cut: (.*)$")  # one line per hard cut, with its cause
@@ -46,7 +46,7 @@ ENGINE_EVENTS = [
     ("switching to hard cuts", "Playing clip lost its decoder twice in a row; hard cuts kept"),
     ("next cut is a hard cut", "Playing clip lost its decoder; one hard cut"),
     ("Back to seamless cuts", "Hard cuts dropped again"),
-    ("decoder given to another zone", "Staged clip's decoder taken by another layer"),
+    ("decoder given to another player", "Staged clip's decoder taken by another player"),
     ("Playback stalled", "Stalls (clip stopped advancing)"),
     ("off its timeline; seeking", "Seeks to get back on a timeline"),
     ("no more speed-ups", "Clips that stalled when sped up"),
@@ -114,8 +114,8 @@ def summarize(run):
     no_decoder = Counter()  # assets the device has no decoder for
     plane = Counter()
     fatal_at = None  # A FATAL EXCEPTION line waiting for the "Process:" line that names the app.
-    starts = defaultdict(list)  # layer -> (start time, asset id)
-    failures = defaultdict(list)  # layer -> times of errors, which hold the schedule up on purpose
+    starts = defaultdict(list)  # player -> (start time, asset id)
+    failures = defaultdict(list)  # player -> times of errors, which hold the schedule up on purpose
     ended = 0  # Ended lines: a complete log never has more of them than Started lines
     player_lines = []  # times of the library's own lines, to find stretches the log lost
     log_path = os.path.join(run, "logcat.txt")
@@ -138,20 +138,20 @@ def summarize(run):
             player_lines.append(parse_time(day, clock, year))
             if "Ended: " in msg:
                 ended += 1
-            layer = ""
-            named = LAYER.match(msg)
+            side = ""
+            named = NAMED_PLAYER.match(msg)
             if named:
-                layer, msg = named.groups()
+                side, msg = named.groups()
             s = STARTED.search(msg)
             lim = LIMIT.match(msg)
             if s:
                 started[s.group(1)] += 1
-                starts[layer].append((parse_time(day, clock, year) - int(s.group(2)) / 1000, s.group(1)))
+                starts[side].append((parse_time(day, clock, year) - int(s.group(2)) / 1000, s.group(1)))
             elif lim:
                 limit = int(lim.group(2))
                 (refused if lim.group(3) == "not played" else over_limit)[lim.group(1)] += 1
             elif msg.startswith("Error on "):
-                failures[layer].append(parse_time(day, clock, year))
+                failures[side].append(parse_time(day, clock, year))
                 aid, _, text = msg[len("Error on "):].partition(": ")
                 # A clip the decoder limit refused is counted there, not as a playback error.
                 if NO_DECODER.search(text):
@@ -159,7 +159,7 @@ def summarize(run):
                 elif not text.startswith(OVER_LIMIT_ERROR):
                     errors[aid][text[:80]] += 1
             elif msg.startswith("PreloadError on "):
-                failures[layer].append(parse_time(day, clock, year))
+                failures[side].append(parse_time(day, clock, year))
                 aid, _, text = msg[len("PreloadError on "):].partition(": ")
                 if NO_DECODER.search(text):
                     no_decoder[aid] += 1
@@ -200,7 +200,7 @@ def summarize(run):
 
     # The hold at a video cut: how long after a clip's scheduled end the next one began. Cuts with
     # a failure in between are left out: the schedule waits a second before skipping on purpose.
-    # Each layer runs its own schedule, so a clip is followed by the next start in its own layer.
+    # Each player runs its own schedule, so a clip is followed by the next start in its own player.
     # The player logs every few seconds while it plays. A silence much longer than any asset means
     # the device's log dropped lines (a small buffer, pruned in favour of chattier services), and a
     # cut across it would read as a long hold.
@@ -208,16 +208,16 @@ def summarize(run):
     silence_s = max(LOG_SILENCE_S, 2 * longest)
     silences = [(a, b) for a, b in zip(player_lines, player_lines[1:]) if b - a > silence_s]
     holds = []
-    for layer, layer_starts in starts.items():
-        layer_starts.sort()
-        layer_failures = sorted(failures[layer])
-        for (t0, a0), (t1, a1) in zip(layer_starts, layer_starts[1:]):
+    for side, side_starts in starts.items():
+        side_starts.sort()
+        side_failures = sorted(failures[side])
+        for (t0, a0), (t1, a1) in zip(side_starts, side_starts[1:]):
             asset = assets.get(a0)
             # A cut into a broken asset says nothing about cuts: a clip that fails as it starts is
             # retried first, which holds the cut up.
             if not asset or a0 in broken or a1 in broken or not asset["mimeType"].startswith("video/"):
                 continue
-            if any(t0 < f < t1 for f in layer_failures):
+            if any(t0 < f < t1 for f in side_failures):
                 continue
             if any(a < t1 and b > t0 for a, b in silences):
                 continue
@@ -244,9 +244,9 @@ def summarize(run):
     p("")
     if mode:
         device, playlist, extras = mode
-        layers = sorted(l for l in starts if l)
+        sides = sorted(l for l in starts if l)
         p(f"Device `{device}`, playlist `{playlist}`, launched with `{extras or 'no extras'}`"
-          + (f". Layers: {', '.join(layers)}." if layers else "."))
+          + (f". Players: {', '.join(sides)}." if sides else "."))
         p("")
     p("## Stability")
     p("")

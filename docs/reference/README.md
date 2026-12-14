@@ -6,11 +6,11 @@ What each part of the library does and how to use it. For advice on building a s
 | --- | --- |
 | [Installation](installation.md) | Maven coordinates, the move from `io.github.514sid`, GitHub Packages and JitPack |
 | [`GaplessController`](controller.md) | Starting, staging and cutting assets, and reading what plays |
-| [`GaplessPlayer`](player.md) | The composable, its video, web and image options, and video resolution |
+| [`GaplessPlayer`](player.md) | The composable, its video, web and image options, `GaplessDecoders`, and video resolution |
 | [`GaplessAsset`](assets.md) | Videos, images, pages, the app's own Compose content and TV inputs |
 | [`GaplessEvent`](events.md) | What the library reports, cut ids, and deciding when to cut with `Ready` |
 | [Failure handling](failures.md) | Retries, rebuilt players, and resuming a long clip after a restart |
-| [Layers](layers.md) | Several things on screen at once, layout changes, and sharing video decoders |
+| [Several players](players.md) | Several things on screen at once, layout changes, and sharing video decoders |
 | [Synced playback](sync.md) | Cuts at a time on a shared clock, timed layout changes, and a video's own timeline |
 | [Shuffle](shuffle.md) | Shuffling a playlist in the app, reshuffled every cycle |
 | [Background audio](audio.md) | Music and announcements on a channel of their own |
