@@ -23,11 +23,11 @@ All code is in `library/src/main/kotlin/io/screenly/labs/gapless`. The public AP
 | `StallWatchdog.kt` | checks the playing clip once a second, and reports one that stopped advancing, or advances with no new frames |
 | `RetrySchedule.kt`, `PlaybackErrors.kt` | which errors are retried, how often and after what delay; forgets retries once a clip plays on |
 | `DecoderBudget.kt`, `DecoderLeases.kt` | decoders the players sharing a `GaplessDecoders` may hold between them, and which slot holds one |
-| `LargeVideoGuard.kt` | decoders above 1080p those players may hold at once |
+| `LargeVideoGuard.kt`, `LargeSlots.kt` | decoders above 1080p those players may hold at once, and whether each slot's clip is that large |
 | `DecoderReuse.kt` | whether the next clip can play on the same decoder (`reuseDecoder`) |
 | `TimelineKeeper.kt`, `TimelineSync.kt` | keeping a synced clip on its timeline by speed changes and seeks |
 | `MediaItems.kt` | building the Media3 `MediaItem`, routing streams by MIME type |
-| `VideoProbe.kt` | reports the engine to the app's `GaplessDiagnostics` |
+| `VideoProbe.kt`, `FrameCounts.kt` | reports the engine to the app's `GaplessDiagnostics`, including each clip's rendered, dropped and skipped frames |
 
 A seamless cut: the next clip is prepared on the hidden slot and rendered to its first frame, paused. At the cut the engine flips the visible slot, starts the clip, and clears the old one. A hard cut: the next clip's source is opened with its video track off, so no decoder opens. At the cut the old clip holds its last frame, the new clip's track turns on, and the clip starts once its first frame is on screen.
 

@@ -66,15 +66,9 @@ internal object TimelineKeeper {
     ): Correction {
         // Before its start time the clip should not be playing at all; nothing useful to do.
         if (expectedMs < 0) return speedTo(1f, speed)
-        val looping = loop && durationMs != C.TIME_UNSET && durationMs > 0
-        var error = positionMs - expectedMs
-        if (looping) {
-            error = Math.floorMod(error, durationMs)
-            if (error > durationMs / 2) error -= durationMs
-        }
-        if (abs(error) >= SEEK_ERROR_MS) {
-            val fitsInClip = looping || durationMs == C.TIME_UNSET || expectedMs < durationMs - SEEK_END_MARGIN_MS
-            if (canSeek && fitsInClip) return Correction.Seek(expectedMs)
+        val error = errorMs(positionMs, expectedMs, durationMs, loop)
+        if (abs(error) >= SEEK_ERROR_MS && canSeek && seekFits(expectedMs, durationMs, loop)) {
+            return Correction.Seek(expectedMs)
         }
         val target = if (abs(error) <= DEADBAND_MS) {
             1f
@@ -83,6 +77,27 @@ internal object TimelineKeeper {
         }
         return speedTo(target, speed)
     }
+
+    /**
+     * How far [positionMs] is ahead of [expectedMs], negative when behind. On a clip that [loop]s,
+     * positions are on a circle of [durationMs] ([C.TIME_UNSET] if unknown), so the error is the
+     * short way round it.
+     */
+    fun errorMs(positionMs: Long, expectedMs: Long, durationMs: Long, loop: Boolean): Long {
+        val error = positionMs - expectedMs
+        if (!loops(durationMs, loop)) return error
+        val wrapped = Math.floorMod(error, durationMs)
+        return if (wrapped > durationMs / 2) wrapped - durationMs else wrapped
+    }
+
+    /**
+     * Whether a seek to [expectedMs] is worth making: anywhere in a clip that loops, but not in the
+     * last [SEEK_END_MARGIN_MS] of one that is about to be cut away from.
+     */
+    fun seekFits(expectedMs: Long, durationMs: Long, loop: Boolean): Boolean =
+        loops(durationMs, loop) || durationMs == C.TIME_UNSET || expectedMs < durationMs - SEEK_END_MARGIN_MS
+
+    private fun loops(durationMs: Long, loop: Boolean) = loop && durationMs != C.TIME_UNSET && durationMs > 0
 
     /**
      * How much faster a clip of [frameRate] frames a second may play without asking the decoder

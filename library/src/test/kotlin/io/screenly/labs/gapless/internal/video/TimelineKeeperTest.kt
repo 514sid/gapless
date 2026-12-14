@@ -109,4 +109,20 @@ class TimelineKeeperTest {
         val c = TimelineKeeper.correct(9_900, 100, 10_000, 1f, canSeek = false)
         assertEquals(1f - TimelineKeeper.MAX_SPEED_CHANGE, speedOf(c))
     }
+
+    @Test
+    fun `the error on a looping clip is the short way round it`() {
+        assertEquals(-200L, TimelineKeeper.errorMs(9_900, 100, 10_000, loop = true))
+        assertEquals(300L, TimelineKeeper.errorMs(200, 9_900, 10_000, loop = true))
+        assertEquals(9_800L, TimelineKeeper.errorMs(9_900, 100, 10_000, loop = false))
+        assertEquals(9_800L, TimelineKeeper.errorMs(9_900, 100, C.TIME_UNSET, loop = true))
+    }
+
+    @Test
+    fun `a seek near the end of a clip that doesn't loop isn't made`() {
+        assertTrue(TimelineKeeper.seekFits(8_000, 10_000, loop = false))
+        assertEquals(false, TimelineKeeper.seekFits(9_500, 10_000, loop = false))
+        assertTrue(TimelineKeeper.seekFits(9_500, 10_000, loop = true))
+        assertTrue(TimelineKeeper.seekFits(9_500, C.TIME_UNSET, loop = false))
+    }
 }
