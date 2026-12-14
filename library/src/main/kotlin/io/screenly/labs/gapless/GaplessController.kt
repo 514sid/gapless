@@ -137,12 +137,13 @@ public class GaplessController(
 
     private val intents = Channel<Intent>(Channel.UNLIMITED)
 
+    /** An asset and the item made from it, kept together so neither is set without the other. */
+    private data class Entry(val asset: GaplessAsset, val item: PlaybackItem)
+
     // The fields below are owned exclusively by the intent-processing coroutine. Because that
     // coroutine handles one intent at a time, they need no further synchronization.
-    private var currentAsset: GaplessAsset? = null
-    private var currentItem: PlaybackItem? = null
-    private var preparedAsset: GaplessAsset? = null
-    private var preparedItem: PlaybackItem? = null
+    private var current: Entry? = null
+    private var staged: Entry? = null
 
     private var transitionJob: Job? = null
     private var generation: Long = 0L
@@ -164,8 +165,7 @@ public class GaplessController(
 
     // What the player last reported on screen, which is what Ended refers to. The current item
     // may not be on screen yet: it waits in pendingShow until the player reports it.
-    private var shownAsset: GaplessAsset? = null
-    private var shownItem: PlaybackItem? = null
+    private var shown: Entry? = null
     private var pendingShow: PlaybackItem? = null
     private var showTimeoutJob: Job? = null
 
@@ -366,12 +366,12 @@ public class GaplessController(
             is Intent.Stop -> handleStop()
             is Intent.Detached -> handleDetached(intent.videoAt)
             is Intent.Attached -> handleAttached()
-            is Intent.StagedReady -> if (preparedItem === intent.item) {
+            is Intent.StagedReady -> if (staged?.item === intent.item) {
                 _events.tryEmit(GaplessEvent.Ready(intent.asset, System.currentTimeMillis() - intent.item.preparedAt))
             }
             is Intent.PreloadMissed -> {
-                assetForId(intent.assetId)?.let {
-                    _events.tryEmit(GaplessEvent.PreloadMissed(it, intent.elapsedMs, cutId = itemForId(intent.assetId)?.cutId))
+                entryForId(intent.assetId)?.let {
+                    _events.tryEmit(GaplessEvent.PreloadMissed(it.asset, intent.elapsedMs, cutId = it.item.cutId))
                 }
             }
             is Intent.PreloadError -> handlePreloadError(intent.assetId, intent.message)
@@ -398,8 +398,7 @@ public class GaplessController(
         }
         stopReadyWatch()
         val item = toPlaybackItem(asset).also { it.preparedAt = System.currentTimeMillis() }
-        preparedAsset = asset
-        preparedItem = item
+        staged = Entry(asset, item)
 
         sendCommand(PlayerCommand.Prepare(item))
         if (announceReady) watchReady(asset, item)
@@ -461,8 +460,7 @@ public class GaplessController(
             if (resumeAt != null) item.startPositionMs = resumeAt
             if (timeline != null) item.timeline = timeline
         }
-        preparedAsset = asset
-        preparedItem = item
+        staged = Entry(asset, item)
         waitingForOwnLoad = true
         sendCommand(PlayerCommand.Prepare(item))
 
@@ -476,12 +474,12 @@ public class GaplessController(
         }
     }
 
-    private fun currentAssetFor(playbackId: UUID) = currentAsset?.takeIf { currentItem?.playbackId == playbackId }
+    private fun currentAssetFor(playbackId: UUID) = current?.takeIf { it.item.playbackId == playbackId }?.asset
 
-    private fun stagedAssetFor(playbackId: UUID) = preparedAsset?.takeIf { preparedItem?.playbackId == playbackId }
+    private fun stagedAssetFor(playbackId: UUID) = staged?.takeIf { it.item.playbackId == playbackId }?.asset
 
     /** The staged item, if what is staged is the same as [asset]. */
-    private fun stagedItemFor(asset: GaplessAsset): PlaybackItem? = preparedItem?.takeIf { asset.sameAs(preparedAsset) }
+    private fun stagedItemFor(asset: GaplessAsset): PlaybackItem? = staged?.takeIf { asset.sameAs(it.asset) }?.item
 
     private suspend fun isReady(item: PlaybackItem): Boolean {
         val provider = isReadyProvider ?: return false
@@ -489,15 +487,14 @@ public class GaplessController(
     }
 
     private fun handlePreloadError(assetId: String, message: String) {
-        val asset = assetForId(assetId) ?: return
-        _events.tryEmit(GaplessEvent.PreloadError(asset, message, cutId = itemForId(assetId)?.cutId))
+        val entry = entryForId(assetId) ?: return
+        _events.tryEmit(GaplessEvent.PreloadError(entry.asset, message, cutId = entry.item.cutId))
 
-        if (preparedAsset?.id != assetId) return
+        if (staged?.asset?.id != assetId) return
         stopReadyWatch()
         // Drop the staged item so a later play() of this asset loads it again instead of cutting
         // to a slot that failed.
-        preparedAsset = null
-        preparedItem = null
+        staged = null
         // A transition waiting on this asset can never complete; keep the current asset on screen.
         if (transitionJob?.isActive == true) {
             generation++
@@ -515,10 +512,8 @@ public class GaplessController(
         transitionJob?.cancel()
         transitionJob = null
         clearShown()
-        currentAsset = null
-        currentItem = null
-        preparedAsset = null
-        preparedItem = null
+        current = null
+        staged = null
         waitingForOwnLoad = false
         heldPrepare = null
         _currentState.value = null
@@ -527,11 +522,10 @@ public class GaplessController(
     }
 
     private fun handlePlaybackError(message: String) {
-        val asset = currentAsset ?: return
-        val item = currentItem ?: return
+        val (asset, item) = current ?: return
         // A play() of another asset waiting for it to load goes on: it is a cut away from the
         // asset that failed, and the only event its caller waits for is that asset's own.
-        val waitGoesOn = waitingForOwnLoad && transitionJob?.isActive == true && preparedItem !== item
+        val waitGoesOn = waitingForOwnLoad && transitionJob?.isActive == true && staged?.item !== item
         if (!waitGoesOn) {
             generation++
             transitionJob?.cancel()
@@ -541,8 +535,7 @@ public class GaplessController(
         if (pendingShow === item) endShown(except = item)
         clearShown()
         _events.tryEmit(GaplessEvent.PlaybackError(asset, item.playbackId, message, cutId = item.cutId))
-        currentAsset = null
-        currentItem = null
+        current = null
         _currentState.value = null
         if (!waitGoesOn) {
             waitingForOwnLoad = false
@@ -554,10 +547,10 @@ public class GaplessController(
         // A cut that was waiting for its asset is what the host last asked for; otherwise the
         // asset on screen. Whatever was staged behind it is staged again.
         val waiting = waitingForOwnLoad && transitionJob?.isActive == true
-        val target = if (waiting) preparedAsset else currentAsset
-        val next = if (waiting) heldPrepare else preparedAsset?.takeIf { preparedItem !== currentItem }
+        val target = if (waiting) staged?.asset else current?.asset
+        val next = if (waiting) heldPrepare else staged?.takeIf { it.item !== current?.item }?.asset
         // The video on screen goes on where it was, on the timeline it kept if it had one.
-        val onScreen = (currentItem as? PlaybackItem.Video)?.takeIf { !waiting && it.playbackId == videoAt?.first }
+        val onScreen = (current?.item as? PlaybackItem.Video)?.takeIf { !waiting && it.playbackId == videoAt?.first }
         handleStop()
         resumeAsset = target
         resumeNext = next
@@ -589,10 +582,8 @@ public class GaplessController(
         item.committedAt = System.currentTimeMillis()
         sendCommand(PlayerCommand.Play(item))
 
-        currentAsset = asset
-        currentItem = item
-        preparedAsset = null
-        preparedItem = null
+        current = Entry(asset, item)
+        staged = null
 
         pendingShow = item
         showTimeoutJob?.cancel()
@@ -623,15 +614,14 @@ public class GaplessController(
 
     private fun handleShown(playbackId: UUID, startedAt: Long?) {
         val item = pendingShow?.takeIf { it.playbackId == playbackId } ?: return
-        val asset = currentAsset?.takeIf { currentItem === item } ?: return
+        val asset = current?.takeIf { it.item === item }?.asset ?: return
         pendingShow = null
         showTimeoutJob?.cancel()
         showTimeoutJob = null
 
         endShown(except = item)
         item.startedAt = startedAt ?: System.currentTimeMillis()
-        shownAsset = asset
-        shownItem = item
+        shown = Entry(asset, item)
         _currentState.value = GaplessPlaybackState(asset, item.playbackId, item.startedAt)
         // Only a start the player reported says how long the cut took; a timed-out one doesn't.
         val latency = startedAt?.let { (it - item.committedAt).coerceAtLeast(0L) }?.takeIf { item.committedAt != 0L }
@@ -640,16 +630,14 @@ public class GaplessController(
 
     /** Emits Ended for what is on screen, unless it is [except]. */
     private fun endShown(except: PlaybackItem) {
-        val asset = shownAsset ?: return
-        val item = shownItem ?: return
+        val (asset, item) = shown ?: return
         if (item.playbackId != except.playbackId) {
             _events.tryEmit(GaplessEvent.Ended(asset, item.playbackId, cutId = except.cutId))
         }
     }
 
     private fun clearShown() {
-        shownAsset = null
-        shownItem = null
+        shown = null
         pendingShow = null
         showTimeoutJob?.cancel()
         showTimeoutJob = null
@@ -675,18 +663,9 @@ public class GaplessController(
         if (position > 0) startPositionMs = position
     }
 
-    /** The item [assetForId] finds the asset of. */
-    private fun itemForId(assetId: String): PlaybackItem? = when (assetId) {
-        preparedAsset?.id -> preparedItem
-        currentAsset?.id -> currentItem
-        else -> null
-    }
-
-    private fun assetForId(assetId: String): GaplessAsset? = when (assetId) {
-        preparedAsset?.id -> preparedAsset
-        currentAsset?.id -> currentAsset
-        else -> null
-    }
+    /** The staged asset with [assetId], or else the current one: what a report by id is about. */
+    private fun entryForId(assetId: String): Entry? =
+        staged?.takeIf { it.asset.id == assetId } ?: current?.takeIf { it.asset.id == assetId }
 
     private fun validateAsset(asset: GaplessAsset) {
         val id = asset.id

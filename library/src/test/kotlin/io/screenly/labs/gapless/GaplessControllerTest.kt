@@ -1234,6 +1234,39 @@ class GaplessControllerTest {
     }
 
     @Test
+    fun `a staged video played from another position is loaded again, and its events carry the played asset`() = runTest {
+        val h = started(video("a"))
+        val staged = video("b").copy(startPositionMs = 1_000L)
+        h.controller.prepareNext(staged)
+        settle()
+        val stagedItem = h.lastPrepared()
+
+        val played = staged.copy(startPositionMs = 9_000L)
+        h.controller.play(played)
+        settle()
+
+        val item = h.plays.last() as PlaybackItem.Video
+        assertTrue(item.playbackId != stagedItem.playbackId, "the copy staged at 1 s isn't cut to")
+        assertEquals(9_000L, item.startPositionMs)
+        assertEquals(played, h.eventsOf<GaplessEvent.Started>().last().asset)
+        assertEquals(played, h.current)
+    }
+
+    @Test
+    fun `a failure reported for the staged asset names that asset, not the one on screen with its id`() = runTest {
+        val h = started(video("a"))
+        val staged = video("a").copy(uri = "file:///other.mp4")
+        h.controller.prepareNext(staged)
+        settle()
+
+        h.controller.onPreloadError("a", "404")
+        settle()
+
+        assertEquals(staged, h.eventsOf<GaplessEvent.PreloadError>().single().asset)
+        assertEquals(video("a"), h.current, "the asset on screen stays")
+    }
+
+    @Test
     fun `playing the staged asset cuts to what was staged`() = runTest {
         val h = started(video("a"))
         h.controller.prepareNext(video("b"))
