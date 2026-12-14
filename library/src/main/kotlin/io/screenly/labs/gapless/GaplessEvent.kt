@@ -122,7 +122,8 @@ public sealed class GaplessEvent {
      *
      * [attempt] counts the retries of this clip so far, from 1. It is 0 for a staged clip whose
      * decoder failed to open, or drew nothing, beside the clip on screen: that clip isn't retried
-     * but cut to with a hard cut, and the player's cuts are hard cuts from then on.
+     * but cut to with a hard cut. The next clip is staged on a second decoder again, unless
+     * the app lowers [GaplessDecoders.maxVideoDecoders].
      */
     public data class Recovered(
         val asset: GaplessAsset,

@@ -46,7 +46,7 @@ A seamless cut needs two decoders at once: the one playing, and the one with the
 | `GaplessDecoders(maxVideoDecoders = N)`, N the number of players that play video | the last frame holds 200 to 300 ms while the next clip's decoder opens | devices where two decoders fail or glitch |
 | `reuseDecoder = true` | a clip encoded like the one on screen is queued on the same decoder; others as default | playlists encoded alike, on slow TVs |
 
-Without being told, the library switches a player to hard cuts when its second decoder won't open or draws nothing, and reports it with a `Recovered`. It doesn't switch for subtler faults, such as the clip on screen losing its decoder to the staged one. It reports those, and switching that device to hard cuts with `maxVideoDecoders` is the app's decision. See [events](events.md#a-device-that-keeps-recovering).
+The library never switches a player to hard cuts on its own. When a staged clip's second decoder won't open or draws nothing, that one clip gets a hard cut, and the library reports it with a `Recovered`; the next clip is staged on a second decoder again. Faults like the clip on screen losing its decoder to the staged one are reported the same way. Switching a device to hard cuts with `maxVideoDecoders` is the app's decision. See [events](events.md#a-device-that-keeps-recovering).
 
 `reuseDecoder` pays off when every clip in a playlist has the same codec, profile, size, frame rate and audio format; see [encode every clip alike](content.md#encode-every-clip-alike). On a device that needs hard cuts it turns each quarter-second freeze into a clean cut, as long as the clips are encoded alike. For a screen where most cuts come from a trigger rather than the end of a clip, the default cuts sooner.
 

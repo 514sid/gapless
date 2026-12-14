@@ -8,8 +8,8 @@ package io.screenly.labs.gapless
  * device's other decoders, typically a software one, instead of failing. Off by default: a hardware
  * decoder usually fails to open because the device's decoders are all in use, and a software decoder
  * taking over then decodes on the CPU, which stutters on the weak CPUs of TVs and signage players.
- * Off, a second decoder that can't open makes the player switch to hard cuts instead, which keep
- * every clip on the hardware decoder but hold the last frame briefly at each cut. Formats that only
+ * Off, a clip whose second decoder can't open gets a hard cut instead, which keeps it on the
+ * hardware decoder but holds the last frame briefly at its cut. Formats that only
  * a software decoder supports play in software either way; this only decides what happens when the
  * first choice won't open.
  * @param minBufferMs Minimum duration of media to buffer before playback can start, in milliseconds.

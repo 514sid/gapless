@@ -20,7 +20,7 @@
 
 `Recovered` has a `cause` (`Stall`, `Decoder`, `LiveRejoin` or `Error`), an `attempt` count, and `otherDecoderOpen`, which says whether the player had a second decoder open at the time, usually for the next clip staged behind it.
 
-`Decoder` faults with `otherDecoderOpen` set, coming again and again, mean the device can't run two decoders together. The library switches to hard cuts on its own only when the second decoder won't open or draws nothing. For anything subtler, the decision is the app's, and the app can remember it:
+`Decoder` faults with `otherDecoderOpen` set, coming again and again, mean the device can't run two decoders together. The library gives one clip a hard cut when its second decoder won't open or draws nothing, and tries staging again for the next. Switching the device to hard cuts is the app's decision, and the app can remember it:
 
 ```kotlin
 var decoderFaults = 0
@@ -41,7 +41,7 @@ controller.events.collect { event ->
 
 `decoders` is the `GaplessDecoders` given to every `GaplessPlayer` on the screen, and `videoPlayers` the number of those that play video, 1 for a full-screen one. A new `maxVideoDecoders` applies from the next clip, so playback doesn't restart. Read the saved value when creating the `GaplessDecoders` on the next start. Store it per device model too, if you run a fleet, and new units of that model can start with it.
 
-`attempt` 0 is a switch the library made itself (to hard cuts), not a retry.
+`attempt` 0 is a staged clip that got a hard cut because its second decoder failed, not a retry. Without an app reacting, a device that can't run two decoders pays a failed decoder and a late hard cut at every cut, so act on these.
 
 ## Errors that should stop retrying
 

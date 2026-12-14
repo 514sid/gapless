@@ -22,7 +22,6 @@ All code is in `library/src/main/kotlin/io/screenly/labs/gapless`. The public AP
 | `StartWatch.kt` | decides when a clip started moving on screen, which is when `Started` is sent |
 | `StallWatchdog.kt` | checks the playing clip once a second, and reports one that stopped advancing, or advances with no new frames |
 | `RetrySchedule.kt`, `PlaybackErrors.kt` | which errors are retried, how often and after what delay; forgets retries once a clip plays on |
-| `HardCutSwitch.kt` | whether cuts are hard cuts after a staged decoder failed to open |
 | `DecoderBudget.kt`, `DecoderLeases.kt` | decoders the players sharing a `GaplessDecoders` may hold between them, and which slot holds one |
 | `LargeVideoGuard.kt` | decoders above 1080p those players may hold at once |
 | `DecoderReuse.kt` | whether the next clip can play on the same decoder (`reuseDecoder`) |

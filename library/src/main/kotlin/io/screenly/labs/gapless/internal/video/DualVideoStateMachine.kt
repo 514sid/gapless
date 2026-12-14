@@ -48,7 +48,6 @@ import kotlin.math.abs
  * - [DecoderLeases]: the decoders the slots hold from the budget the players share.
  * - [RetrySchedule]: counting and delaying retries.
  * - [StallWatchdog]: a playing clip that stops advancing.
- * - [HardCutSwitch]: whether the device can run two decoders at once.
  * - [LargeVideoGuard]: how many decoders the players hold at once for clips above 1080p.
  * - [TimelineSync]: keeping a clip on a timeline of the host's clock.
  *
@@ -58,9 +57,9 @@ import kotlin.math.abs
  *   wedged. Only when retries run out is the error reported.
  * - A live stream that fell behind its window rejoins the live edge.
  * - Video with no decoder on the device is reported at once instead of playing with no picture.
- * - Some devices can't open a second hardware decoder while one is in use. The engine then
- *   switches to hard cuts: the incoming clip opens its decoder only after the outgoing one
- *   releases it, and the outgoing clip's last frame stays up until the new one draws.
+ * - Some devices can't open a second hardware decoder while one is in use. The clip that failed
+ *   then gets a hard cut: it opens its decoder only after the outgoing one releases it, and the
+ *   outgoing clip's last frame stays up until it draws. The next clip is staged as usual.
  * - A playing clip that stops advancing for [GaplessVideoConfig.stallTimeoutMs], or advances
  *   with no new frame on screen for as long, is restarted.
  * - A decoder that opens and draws nothing within [FIRST_FRAME_TIMEOUT_MS] counts as one that
@@ -202,7 +201,6 @@ internal class DualVideoStateMachine(
 
     private val retries = RetrySchedule(slots, handler, ::retry)
 
-    private val hardCuts = HardCutSwitch()
 
     /** Tracks the current clip's progress: refills its retry budget, and catches stalls. */
     private val watchdog = StallWatchdog(
@@ -409,10 +407,6 @@ internal class DualVideoStateMachine(
      * With [probe] it is only opened, with its tracks off, so its formats can be read.
      */
     private fun load(slot: Int, item: PlaybackItem.Video, probe: Boolean = false) {
-        val replaced = items[slot]?.playbackId
-        if (replaced != item.playbackId && hardCuts.isOnTrial(replaced)) {
-            hardCuts.endTrial("the parked clip was replaced before its cut")
-        }
         if (slot == currentSlot) {
             queued = null
             queuedPlayed = false
@@ -477,12 +471,11 @@ internal class DualVideoStateMachine(
             openAhead(slot)
             return
         }
-        if (heldBack || (hardCuts.on && behindAnother) || !leases.acquire(slot, playing = !behindAnother)) {
+        if (heldBack || !leases.acquire(slot, playing = !behindAnother)) {
             // Reported ready so the cut is not held up; play() opens the decoder once the
             // outgoing clip has let go of its own.
             hardCutReason[slot] = when {
                 heldBack -> "another clip above 1080p holds a decoder"
-                hardCuts.on -> "a second decoder failed to open on this device"
                 else -> "decoder limit"
             }
             sizing[slot] = heldBack && large[slot] == null
@@ -521,7 +514,7 @@ internal class DualVideoStateMachine(
      * above 1080p, or the guard has room for it.
      */
     private fun unparkSized(slot: Int) {
-        if (!deferred[slot] || slot == pendingFlip || hardCuts.on) return
+        if (!deferred[slot] || slot == pendingFlip) return
         if (slot == currentSlot || items[currentSlot] == null) return
         if (!leases.acquire(slot, playing = false)) return
         deferred[slot] = false
@@ -837,8 +830,7 @@ internal class DualVideoStateMachine(
                 return
             }
             Log.w(VIDEO_TAG, "Slot $slot (${items[slot]?.assetId}): staged decoder drew nothing in ${seconds}s")
-            hardCuts.onStagedDecoderFailed(items[slot]?.playbackId)
-            recovered(slot, GaplessEvent.Recovered.Cause.Decoder, true, "a second video decoder drew nothing; cuts are hard cuts from now on")
+            recovered(slot, GaplessEvent.Recovered.Cause.Decoder, true, "a second video decoder drew nothing; this clip gets a hard cut")
             park(slot, "staged decoder drew nothing")
         } else {
             onStall(slot, "Video decoder drew nothing in ${seconds}s")
@@ -868,7 +860,6 @@ internal class DualVideoStateMachine(
                 players[slot].playWhenReady = true
             }
         }
-        hardCuts.onParkedClipDrew(items[slot]?.playbackId)
         val other = 1 - slot
         renderState = renderState.copy(activeSlot = slot, blankSlot = -1)
         surfaces.settle(slot)
@@ -1060,7 +1051,6 @@ internal class DualVideoStateMachine(
     private fun forgetCut() {
         pendingFlip = -1
         starts.reset()
-        hardCuts.reset()
         watchdog.stop()
         watchdog.reset()
     }
@@ -1124,12 +1114,6 @@ internal class DualVideoStateMachine(
                             retries.after(slot, CUT_RETRY_DELAY_MS)
                             return
                         }
-                        if (hardCuts.isOnTrial(item.playbackId)) {
-                            // The other slot is empty and the decoder still won't open, so the
-                            // clip was at fault, not the device.
-                            fail(slot, message)
-                            return
-                        }
                     } else if (onOutOfDecoders(slot)) {
                         return
                     }
@@ -1191,8 +1175,8 @@ internal class DualVideoStateMachine(
         if (items[other] == null || deferred[other]) return false
         val staged = if (failedSlot == currentSlot) other else failedSlot
         if (staged == failedSlot) {
-            hardCuts.onStagedDecoderFailed(items[staged]?.playbackId)
-            recovered(staged, GaplessEvent.Recovered.Cause.Decoder, true, "a second video decoder failed to open; cuts are hard cuts from now on")
+            Log.w(VIDEO_TAG, "Second video decoder failed to open; this clip gets a hard cut")
+            recovered(staged, GaplessEvent.Recovered.Cause.Decoder, true, "a second video decoder failed to open; this clip gets a hard cut")
         } else {
             // The app hears of it through Recovered below, and decides whether to ask for hard cuts.
             Log.w(VIDEO_TAG, "Playing clip lost its decoder; the next cut is a hard cut")
@@ -1268,7 +1252,6 @@ internal class DualVideoStateMachine(
         large[slot] = false
         syncLarge(slot)
         leases.release(slot)
-        if (hardCuts.isOnTrial(item.playbackId)) hardCuts.endTrial("the parked clip has no video")
         if (deferred[slot]) {
             // Parked for a hard cut, with its tracks off: it needs no decoder to wait for.
             deferred[slot] = false
@@ -1349,7 +1332,6 @@ internal class DualVideoStateMachine(
         val item = items[slot] ?: return
         val isCurrent = slot == currentSlot
         val visible = renderState.activeSlot
-        if (hardCuts.isOnTrial(item.playbackId)) hardCuts.endTrial("the parked clip failed on its own")
         clearSlot(slot, keepFrame = isCurrent && slot == visible)
         if (isCurrent && slot != visible) {
             // A hard cut to this slot never drew, so the outgoing slot is still on screen with its

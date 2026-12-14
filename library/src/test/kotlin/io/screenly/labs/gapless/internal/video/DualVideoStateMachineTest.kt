@@ -538,7 +538,7 @@ class DualVideoStateMachineTest {
     }
 
     @Test
-    fun `a clip whose decoder fails with the other slot free is reported and seamless cuts resume`() {
+    fun `a clip whose decoder fails again at its hard cut is retried, and the next clip is staged as usual`() {
         start()
         playFirst(video("a"))
         val b = video("b")
@@ -553,10 +553,16 @@ class DualVideoStateMachineTest {
         assertEquals("one quick retry while the old codec is freed", preparesAtCut + 1, pb.prepares)
         assertTrue(errors.isEmpty())
 
-        pb.error(PlaybackException.ERROR_CODE_DECODER_INIT_FAILED)
+        // Retried like any clip whose decoder won't open, then reported.
+        repeat(10) {
+            if (errors.isEmpty()) {
+                pb.error(PlaybackException.ERROR_CODE_DECODER_INIT_FAILED)
+                idle(30_000)
+            }
+        }
         assertEquals(1, errors.size)
 
-        // Back to seamless cuts: the next clip opens its own decoder while staged.
+        // The next clip opens its own decoder while staged.
         val c = video("c")
         engine.prepare(c)
         assertEquals(1, playerOf(c).preparesSinceMedia)
@@ -564,7 +570,7 @@ class DualVideoStateMachineTest {
     }
 
     @Test
-    fun `a parked clip that draws at its cut keeps hard cuts on`() {
+    fun `after a staged decoder fails, only that clip gets a hard cut`() {
         start()
         playFirst(video("a"))
         val b = video("b")
@@ -575,12 +581,12 @@ class DualVideoStateMachineTest {
 
         val c = video("c")
         engine.prepare(c)
-        assertEquals("the next clip is parked too", 0, playerOf(c).preparesSinceMedia)
-        assertTrue(engine.isNextReady)
+        assertEquals("the next clip is staged on a second decoder again", 1, playerOf(c).preparesSinceMedia)
+        assertFalse(engine.isNextReady)
     }
 
     @Test
-    fun `with hard cuts on, a staged clip opens no decoder until its cut`() {
+    fun `with a limit of one decoder, a staged clip opens no decoder until its cut`() {
         start(budget = DecoderBudget(1))
         val a = video("a")
         playFirst(a)
@@ -713,7 +719,7 @@ class DualVideoStateMachineTest {
     }
 
     @Test
-    fun `a staged decoder that opens and draws nothing is parked, and cuts become hard cuts`() {
+    fun `a staged decoder that opens and draws nothing is parked for a hard cut`() {
         start()
         playFirst(video("a"))
         val b = video("b")
@@ -925,7 +931,7 @@ class DualVideoStateMachineTest {
     }
 
     @Test
-    fun `with hard cuts on, a clip that fails at its cut is reported and hard cuts stay on`() {
+    fun `with a limit of one decoder, a clip that fails at its cut is reported and the limit still holds`() {
         start(budget = DecoderBudget(1))
         playFirst(video("a"))
         val b = video("b")
@@ -954,7 +960,7 @@ class DualVideoStateMachineTest {
     }
 
     @Test
-    fun `with hard cuts on, clearing playback keeps hard cuts`() {
+    fun `with a limit of one decoder, clearing playback keeps the limit`() {
         start(budget = DecoderBudget(1))
         playFirst(video("a"))
         engine.clear()
@@ -966,7 +972,7 @@ class DualVideoStateMachineTest {
     }
 
     @Test
-    fun `losing the playing clip's decoder hard cuts once without starting a trial`() {
+    fun `losing the playing clip's decoder gives one hard cut`() {
         start()
         val a = video("a")
         playFirst(a)
@@ -1050,8 +1056,8 @@ class DualVideoStateMachineTest {
 
     @Test
     fun `after a failed hard cut a clip staged on screen moves to the hidden slot`() {
-        start()
-        enterConfirmedHardCuts()
+        start(budget = DecoderBudget(1))
+        playOnOneDecoder()
         val c = video("c")
         engine.prepare(c)
         engine.play(c) // hard cut, pending
@@ -1075,8 +1081,8 @@ class DualVideoStateMachineTest {
 
     @Test
     fun `a newer clip reusing the slot on screen during a hard cut gets its own aspect ratio`() {
-        start()
-        enterConfirmedHardCuts()
+        start(budget = DecoderBudget(1))
+        playOnOneDecoder()
         val c = video("c")
         engine.prepare(c)
         engine.play(c) // hard cut to the hidden slot, pending
@@ -1131,8 +1137,8 @@ class DualVideoStateMachineTest {
 
     @Test
     fun `during a hard cut the frozen frame keeps its framing until the new clip draws`() {
-        start()
-        enterConfirmedHardCuts() // b, framed by default, is on screen
+        start(budget = DecoderBudget(1))
+        playOnOneDecoder() // b, framed by default, is on screen
         val stretch = Framing(GaplessFit.Stretch, 0xFF00FF00.toInt())
         val c = video("c", stretch)
         engine.prepare(c)
@@ -1344,12 +1350,11 @@ class DualVideoStateMachineTest {
 
     // --- Helpers ---
 
-    /** Puts the engine into confirmed hard-cut mode with "b" playing in the slot on screen. */
-    private fun enterConfirmedHardCuts() {
+    /** With a limit of one decoder, hard cuts from "a" to "b", which then plays in the slot on screen. */
+    private fun playOnOneDecoder() {
         playFirst(video("a"))
         val b = video("b")
         engine.prepare(b)
-        playerOf(b).error(PlaybackException.ERROR_CODE_DECODER_INIT_FAILED)
         engine.play(b)
         playerOf(b).apply {
             firstFrame()
@@ -2282,17 +2287,12 @@ class DualVideoStateMachineTest {
 
     @Test
     fun `on SurfaceViews a clip parked behind a retired one gets its decoder once that one is gone`() {
-        start(surfaceView = true)
-        val first = video("first")
-        playFirst(first)
-        // A second decoder that fails to open puts the engine on hard cuts, as on such a device.
-        val a = video("a")
-        engine.prepare(a)
-        playerOf(a).error(PlaybackException.ERROR_CODE_DECODER_INIT_FAILED)
-        engine.play(a)
-        playerOf(a).firstFrame()
-        idle(600)
-        val b = video("b")
+        // A 4K clip held on its surface still counts against the 4K limit, so the next 4K clip is
+        // parked until it is gone.
+        start(surfaceView = true, largeGuard = LargeVideoGuard(1))
+        val a = video("a", size = uhd)
+        playFirst(a)
+        val b = video("b", size = uhd)
         engine.retire() // an image took over; a is held on its surface a moment longer
         engine.prepare(b)
         val pb = playerOf(b)

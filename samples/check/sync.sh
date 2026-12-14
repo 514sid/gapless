@@ -55,6 +55,6 @@ done
         f="$OUT/$n.raw"
         echo "$n: errors $(grep -cE 'GaplessPlayer.*(Error on|PreloadError on)' "$f"), crashes $(grep -c 'FATAL EXCEPTION' "$f")," \
             "seeks back onto the timeline $(grep -c 'off its timeline; seeking' "$f")," \
-            "switches to hard cuts $(grep -cE 'trying hard cuts|switching to hard cuts' "$f")"
+            "switches to hard cuts $(grep -cE 'Second video decoder failed to open|staged decoder drew nothing' "$f")"
     done
 } | tee "$OUT/report.txt"

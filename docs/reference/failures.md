@@ -21,11 +21,12 @@ Video failures are retried inside the player before you hear about them:
 - Muted clips (`volume = 0`) don't select an audio track at all, so they need no audio decoder and an audio
   output failure can't stop them.
 - Some devices can't run two hardware decoders at once, which seamless cuts need. When the second decoder fails to
-  open or draws nothing, the player switches to hard cuts, and says so with a `Recovered`: the old clip
+  open or draws nothing, that clip gets a hard cut, and the player says so with a `Recovered`: the old clip
   holds its last frame while the new one starts, instead of failing. If the new clip's decoder still won't
-  open once the old one is released, the clip was the problem: it is reported and seamless cuts resume.
-  The clip on screen losing its decoder to the staged one is reported too, but doesn't switch anything:
-  whether that device should get hard cuts is the app's call.
+  open once the old one is released, it is retried and then reported like any clip. The next clip is
+  staged on a second decoder again. The clip on screen losing its decoder to the staged one is reported
+  too. Whether that device should get hard cuts from then on is the app's call, through
+  `GaplessDecoders.maxVideoDecoders`.
 - A file with sound and no video track, such as an MP3 given as a video, plays over the asset's
   `backgroundColor`, holds no video decoder and is reported started once it plays. Whether to give the
   library such files is the app's choice.

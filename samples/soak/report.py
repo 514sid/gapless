@@ -41,11 +41,9 @@ OWN_KILL = re.compile(r"\): (stop |force stop|remove task|crash|anr|bg anr|user 
 
 # What the video engine logs when it has to do something about the device. (text in the line, label)
 ENGINE_EVENTS = [
-    ("trying hard cuts", "Second decoder failed to open; hard cuts on trial"),
-    ("keeping hard cuts", "Confirmed the device can't run two decoders; hard cuts kept"),
-    ("switching to hard cuts", "Playing clip lost its decoder twice in a row; hard cuts kept"),
+    ("Second video decoder failed to open", "Staged clip's second decoder failed to open; one hard cut"),
+    ("staged decoder drew nothing", "Staged clip's second decoder drew nothing; one hard cut"),
     ("next cut is a hard cut", "Playing clip lost its decoder; one hard cut"),
-    ("Back to seamless cuts", "Hard cuts dropped again"),
     ("decoder given to another player", "Staged clip's decoder taken by another player"),
     ("Playback stalled", "Stalls (clip stopped advancing)"),
     ("off its timeline; seeking", "Seeks to get back on a timeline"),

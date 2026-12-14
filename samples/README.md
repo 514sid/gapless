@@ -210,7 +210,7 @@ The summary covers:
 - how the app was launched, so two runs can be told apart
 - reboots, restarts, crashes, ANRs and low-memory kills
 - starts and errors per asset, flagging errors on working assets
-- what the video engine had to do: switches to hard cuts, decoders lost or taken by another player, stalls, the errors it retried, clips played over the decoder limit or refused by it, and on MediaTek TVs how often the hardware video plane opened and closed
+- what the video engine had to do: hard cuts after a second decoder failed, decoders lost or taken by another player, stalls, the errors it retried, clips played over the decoder limit or refused by it, and on MediaTek TVs how often the hardware video plane opened and closed
 - the hold at each video cut
 - the first, last, highest and hourly trend of every resource
 

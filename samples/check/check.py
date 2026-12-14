@@ -49,9 +49,9 @@ def judge(f, flags):
     if f["no_player"] or f["off_screen"] or f["unreachable"]:
         warn.append(f"samples without the player: {f['no_player']} not running, "
                     f"{f['off_screen']} off screen, {f['unreachable']} device unreachable")
-    if engine("keeping hard cuts") or engine("switching to hard cuts"):
-        warn.append("the device can't run two video decoders at once here, so video cuts are hard cuts")
-    elif engine("trying hard cuts") or engine("next cut is a hard cut"):
+    if engine("Second video decoder failed to open") or engine("staged decoder drew nothing"):
+        warn.append("a second video decoder failed beside a playing one; if it keeps happening, the app should lower maxVideoDecoders")
+    elif engine("next cut is a hard cut"):
         warn.append("some cuts were hard cuts")
     elif f.get("hard_cuts"):
         causes = ", ".join(f"{cause} x{n}" for cause, n in sorted(f["hard_cuts"].items(), key=lambda kv: -kv[1]))

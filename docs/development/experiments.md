@@ -68,6 +68,7 @@ Not changed in the library: forcing that workaround, or preparing only on the vi
 These were built in the library and taken out, because they decide policy for the app. See [principles](principles.md).
 
 - **Switching to hard cuts after the clip on screen lost its decoder twice** (removed in #132). Each loss is reported as `GaplessEvent.Recovered` with `otherDecoderOpen`, and the app decides, and can remember the choice per device.
+- **Switching a player to hard cuts for good after one staged decoder failed** (`HardCutSwitch`, removed after #165). Only the clip whose decoder failed gets a hard cut now; the next is staged again unless the app lowers `maxVideoDecoders` on its `Recovered`. A lazily built video engine had made healthy clips draw nothing on a TCL TV, which would have put a healthy device on hard cuts permanently.
 - **Staging without a decoder when memory runs low.** Built and taken out before merging. A heuristic that judged a 954 MB TV short of memory was wrong for a TV that plays two decoders fine. The [failure handling reference](../reference/failures.md) shows an app doing it from `onTrimMemory`.
 - **A desktop user agent for web pages** (default removed in #132). The app picks the user agent.
 - **Refusing sound-only files given as video** (reversed in #132). They play with the asset's background colour; whether to give them to the library is the app's choice.
