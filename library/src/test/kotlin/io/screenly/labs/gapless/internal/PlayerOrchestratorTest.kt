@@ -119,6 +119,94 @@ class PlayerOrchestratorTest {
         assertTrue(o.content.renderState.slots.all { it == null })
     }
 
+    private fun image(id: String) = PlaybackItem.Image("file:///$id.png").also { it.assetId = id }
+
+    private fun web(id: String) = PlaybackItem.Web("https://example.com/$id").also { it.assetId = id }
+
+    private fun item(kind: ActiveContent, id: String): PlaybackItem = when (kind) {
+        ActiveContent.VIDEO -> video(id)
+        ActiveContent.IMAGE -> image(id)
+        ActiveContent.WEB -> web(id)
+        ActiveContent.INPUT -> input(id)
+        ActiveContent.CONTENT -> content(id)
+        ActiveContent.NONE -> error("no item for NONE")
+    }
+
+    // Whether each engine other than video holds anything, staged or shown.
+    private fun PlayerOrchestrator.holding(): Set<ActiveContent> = buildSet {
+        if (image.renderState.slotA != null || image.renderState.slotB != null) add(ActiveContent.IMAGE)
+        if (web.holdsPage) add(ActiveContent.WEB)
+        if (input.renderState != null) add(ActiveContent.INPUT)
+        if (content.renderState.slots.any { it != null }) add(ActiveContent.CONTENT)
+    }
+
+    private val kinds = ActiveContent.entries - ActiveContent.NONE
+
+    @Test
+    fun `staging one kind keeps what is on screen and clears the other kinds`() {
+        for (from in kinds) for (to in kinds) {
+            if (from == to) continue
+            val o = start()
+            send(PlayerCommand.Play(item(from, "a")))
+            assertEquals("$from on screen", from, o.activeContent)
+
+            send(PlayerCommand.Prepare(item(to, "b")))
+
+            assertEquals("$from stays on screen while $to is staged", from, o.activeContent)
+            val stray = o.holding() - from - to
+            assertTrue("$from to $to left $stray loaded", stray.isEmpty())
+            o.release()
+            orchestrator = null
+        }
+    }
+
+    @Test
+    fun `staging over a staged asset of another kind frees it`() {
+        for (shown in kinds) for (replaced in kinds) for (staged in kinds) {
+            if (replaced == shown || replaced == staged || replaced == ActiveContent.INPUT) continue
+            val o = start()
+            send(PlayerCommand.Play(item(shown, "a")))
+            send(PlayerCommand.Prepare(item(replaced, "b")))
+
+            send(PlayerCommand.Prepare(item(staged, "c")))
+
+            assertTrue("$replaced staged over by $staged, with $shown shown, is still loaded", replaced !in o.holding())
+            o.release()
+            orchestrator = null
+        }
+    }
+
+    @Test
+    fun `a cut to another kind shows it and frees the kind it replaced`() {
+        for (from in kinds) for (to in kinds) {
+            if (from == to) continue
+            val o = start()
+            send(PlayerCommand.Play(item(from, "a")))
+            val next = item(to, "b")
+            send(PlayerCommand.Prepare(next))
+
+            send(PlayerCommand.Play(next))
+
+            assertEquals("$from to $to", to, o.activeContent)
+            if (to != ActiveContent.INPUT) {
+                assertTrue("$from to $to left $from loaded", from !in o.holding())
+            }
+            o.release()
+            orchestrator = null
+        }
+    }
+
+    @Test
+    fun `an input is ready as soon as it is prepared, since it is tuned at its cut`() {
+        val o = start()
+        val tv = input("tv")
+        assertFalse(o.isReady(tv.playbackId))
+
+        send(PlayerCommand.Prepare(tv))
+
+        assertTrue(o.isReady(tv.playbackId))
+    }
+
     @Test
     fun `the video engine is built up front`() {
         assertNotNull(start().video)

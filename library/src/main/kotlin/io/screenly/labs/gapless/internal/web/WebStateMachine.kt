@@ -136,6 +136,9 @@ internal class WebStateMachine(
     /** The page on screen, for restarting its refresh loop. */
     private var shownItem: PlaybackItem.Web? = null
 
+    /** Whether a page is staged or shown. Its WebViews outlive it, blanked, for the next page. */
+    val holdsPage: Boolean get() = pendingItem != null || shownItem != null
+
     /** True while play() waits for the hidden slot to paint before swapping to it. */
     private var awaitingSwap = false
 

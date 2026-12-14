@@ -128,17 +128,18 @@ internal class PlayerOrchestrator(
      * matching Prepare command has been processed, so a caller polling right after sending Prepare
      * never sees the previous item's readiness. Main thread only.
      */
-    fun isReady(playbackId: UUID): Boolean {
-        if (preparedPlaybackId != playbackId) return false
-        return when (lastPreparedContent) {
-            ActiveContent.IMAGE -> image.isPrepareComplete
-            ActiveContent.WEB   -> web.pageCommitted
-            ActiveContent.VIDEO -> video.isNextReady
-            // Nothing to stage: an input is tuned at its cut.
-            ActiveContent.INPUT -> true
-            ActiveContent.CONTENT -> content.isPrepareComplete
-            ActiveContent.NONE  -> false
-        }
+    fun isReady(playbackId: UUID): Boolean =
+        preparedPlaybackId == playbackId && isStagedReady(lastPreparedContent)
+
+    /** Whether the engine for [kind] has its staged item ready to cut to. */
+    private fun isStagedReady(kind: ActiveContent): Boolean = when (kind) {
+        ActiveContent.IMAGE -> image.isPrepareComplete
+        ActiveContent.WEB   -> web.pageCommitted
+        ActiveContent.VIDEO -> video.isNextReady
+        // Nothing to stage: an input is tuned at its cut.
+        ActiveContent.INPUT -> true
+        ActiveContent.CONTENT -> content.isPrepareComplete
+        ActiveContent.NONE  -> false
     }
 
     private val commandJob: Job
@@ -280,42 +281,32 @@ internal class PlayerOrchestrator(
             return
         }
         preparedPlaybackId = item.playbackId
-
+        val kind = item.kind
+        clearStagedExcept(kind)
         when (item) {
-            is PlaybackItem.Video -> {
-                if (activeContent != ActiveContent.CONTENT) content.clear()
-                if (activeContent != ActiveContent.IMAGE) image.clear()
-                if (activeContent != ActiveContent.WEB) web.clear()
-                video.prepare(item)
-                lastPreparedContent = ActiveContent.VIDEO
-            }
-            is PlaybackItem.Image -> {
-                if (activeContent != ActiveContent.CONTENT) content.clear()
-                if (activeContent != ActiveContent.WEB) web.clear()
-                if (activeContent != ActiveContent.VIDEO) clearVideo()
-                image.prepare(item)
-                lastPreparedContent = ActiveContent.IMAGE
-            }
-            is PlaybackItem.Web -> {
-                if (activeContent != ActiveContent.CONTENT) content.clear()
-                if (activeContent != ActiveContent.IMAGE) image.clear()
-                if (activeContent != ActiveContent.VIDEO) clearVideo()
-                web.prepare(item)
-                lastPreparedContent = ActiveContent.WEB
-            }
-            is PlaybackItem.Input -> {
-                if (activeContent != ActiveContent.CONTENT) content.clear()
-                if (activeContent != ActiveContent.IMAGE) image.clear()
-                if (activeContent != ActiveContent.WEB) web.clear()
-                if (activeContent != ActiveContent.VIDEO) clearVideo()
-                lastPreparedContent = ActiveContent.INPUT
-            }
-            is PlaybackItem.Content -> {
-                if (activeContent != ActiveContent.IMAGE) image.clear()
-                if (activeContent != ActiveContent.WEB) web.clear()
-                if (activeContent != ActiveContent.VIDEO) clearVideo()
-                content.prepare(item)
-                lastPreparedContent = ActiveContent.CONTENT
+            is PlaybackItem.Video -> video.prepare(item)
+            is PlaybackItem.Image -> image.prepare(item)
+            is PlaybackItem.Web -> web.prepare(item)
+            // Nothing to stage: an input is tuned at its cut.
+            is PlaybackItem.Input -> Unit
+            is PlaybackItem.Content -> content.prepare(item)
+        }
+        lastPreparedContent = kind
+    }
+
+    /**
+     * Frees every engine other than [kind]'s and the one on screen, so only what is shown and what
+     * is staged hold memory and decoders. An input holds nothing until its cut.
+     */
+    private fun clearStagedExcept(kind: ActiveContent) {
+        for (other in STAGED_KINDS) {
+            if (other == kind || other == activeContent) continue
+            when (other) {
+                ActiveContent.VIDEO -> clearVideo()
+                ActiveContent.IMAGE -> image.clear()
+                ActiveContent.WEB -> web.clear()
+                ActiveContent.CONTENT -> content.clear()
+                ActiveContent.INPUT, ActiveContent.NONE -> Unit
             }
         }
     }
@@ -343,32 +334,16 @@ internal class PlayerOrchestrator(
         endVideoHold()
         val previous = activeContent
 
+        val kind = item.kind
+        if (!isStagedReady(kind)) reportMissed(item)
         when (item) {
-            is PlaybackItem.Video -> {
-                if (!video.isNextReady) reportMissed(item)
-                video.play(item)
-                activeContent = ActiveContent.VIDEO
-            }
-            is PlaybackItem.Image -> {
-                if (!image.isPrepareComplete) reportMissed(item)
-                image.play(item)
-                activeContent = ActiveContent.IMAGE
-            }
-            is PlaybackItem.Web -> {
-                if (!web.pageCommitted) reportMissed(item)
-                web.play(item)
-                activeContent = ActiveContent.WEB
-            }
-            is PlaybackItem.Input -> {
-                input.play(item)
-                activeContent = ActiveContent.INPUT
-            }
-            is PlaybackItem.Content -> {
-                if (!content.isPrepareComplete) reportMissed(item)
-                content.play(item)
-                activeContent = ActiveContent.CONTENT
-            }
+            is PlaybackItem.Video -> video.play(item)
+            is PlaybackItem.Image -> image.play(item)
+            is PlaybackItem.Web -> web.play(item)
+            is PlaybackItem.Input -> input.play(item)
+            is PlaybackItem.Content -> content.play(item)
         }
+        activeContent = kind
 
         if (previous == activeContent) return
         if (activeContent == ActiveContent.INPUT && previous != ActiveContent.NONE) {
@@ -417,7 +392,7 @@ internal class PlayerOrchestrator(
             ActiveContent.IMAGE -> image.clear()
             ActiveContent.WEB   -> web.clear()
             ActiveContent.INPUT -> input.clear()
-            ActiveContent.CONTENT -> this.content.clear()
+            ActiveContent.CONTENT -> content.clear()
             ActiveContent.NONE  -> Unit
         }
     }
@@ -442,8 +417,19 @@ internal class PlayerOrchestrator(
         content.clear()
     }
 
+    private val PlaybackItem.kind: ActiveContent
+        get() = when (this) {
+            is PlaybackItem.Video -> ActiveContent.VIDEO
+            is PlaybackItem.Image -> ActiveContent.IMAGE
+            is PlaybackItem.Web -> ActiveContent.WEB
+            is PlaybackItem.Input -> ActiveContent.INPUT
+            is PlaybackItem.Content -> ActiveContent.CONTENT
+        }
+
     private companion object {
         const val TAG = "GaplessPlayer"
+        // The kinds whose engines hold something before their cut.
+        val STAGED_KINDS = listOf(ActiveContent.VIDEO, ActiveContent.IMAGE, ActiveContent.WEB, ActiveContent.CONTENT)
         const val UNCOVER_DELAY_MS = 400L
         const val UNCOVER_TIMEOUT_MS = 1_500L
         // An input that hasn't shown a picture by now is reported; its cover goes a little before.
