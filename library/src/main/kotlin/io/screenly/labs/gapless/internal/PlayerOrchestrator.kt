@@ -8,8 +8,6 @@ import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import io.screenly.labs.gapless.GaplessAsset
-import io.screenly.labs.gapless.GaplessPlacement
 import io.screenly.labs.gapless.GaplessVideoConfig
 import io.screenly.labs.gapless.GaplessWebConfig
 import io.screenly.labs.gapless.internal.content.ContentStateMachine
@@ -42,7 +40,7 @@ internal enum class ActiveContent { NONE, VIDEO, IMAGE, WEB, INPUT, CONTENT }
  *
  * Commands are consumed from a single [Flow] on one coroutine, so prepare/play are processed
  * strictly in order and never overlap. The video engine lives as long as the orchestrator; switching
- * to image or web playback clears its media so the decoder is released.
+ * to any other kind of asset clears its media so the decoder is released.
  */
 internal class PlayerOrchestrator(
     context: Context,
@@ -51,16 +49,14 @@ internal class PlayerOrchestrator(
     private var videoConfig: GaplessVideoConfig = GaplessVideoConfig(),
     webConfig: GaplessWebConfig = GaplessWebConfig(),
     /** The video decoders this player shares with the other players given the same ones. */
-    private val decoderBudget: DecoderBudget? = null,
+    private val decoderBudget: DecoderBudget = DecoderBudget(DecoderBudget.UNLIMITED),
     /** Whether video may be drawn on SurfaceViews: the player isn't rotated. */
     private val surfaceView: Boolean = false,
     /** The decoders for clips above 1080p this player shares with the others. */
-    private val largeGuard: LargeVideoGuard? = null,
+    private val largeGuard: LargeVideoGuard = LargeVideoGuard(LargeVideoGuard.UNLIMITED),
     /** Where the video engine reports frames and cuts, for measuring playback. */
     private val diagnostics: VideoProbe? = null,
 ) {
-    private val context = context
-
     /**
      * Built up front, so its views are on screen and laid out before the first clip is prepared. An
      * engine built when its first clip came put its views on screen in the same moment the clip was
@@ -332,7 +328,7 @@ internal class PlayerOrchestrator(
         }
         if (item is PlaybackItem.Video && !video.canPlay(item.playbackId)) {
             // Checked before anything on screen is touched, so the player keeps what it shows.
-            val limit = decoderBudget?.maxVideoDecoders ?: 0
+            val limit = decoderBudget.maxVideoDecoders
             val message = "No video decoder is free: all $limit allowed by maxVideoDecoders are in use"
             Log.w(TAG, "${item.assetId}: $message")
             video.dropStaged(item.playbackId)
@@ -349,9 +345,8 @@ internal class PlayerOrchestrator(
 
         when (item) {
             is PlaybackItem.Video -> {
-                val engine = video
-                if (!engine.isNextReady) reportMissed(item)
-                engine.play(item)
+                if (!video.isNextReady) reportMissed(item)
+                video.play(item)
                 activeContent = ActiveContent.VIDEO
             }
             is PlaybackItem.Image -> {

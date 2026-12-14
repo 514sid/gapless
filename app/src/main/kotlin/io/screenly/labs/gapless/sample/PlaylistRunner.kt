@@ -21,7 +21,7 @@ class PlaylistRunner(
     private val scope: CoroutineScope,
     private val name: String,
     private val items: List<SampleItem>,
-    val controller: GaplessController = GaplessController(scope = scope, preloadMs = 3_000),
+    val controller: GaplessController = GaplessController(scope = scope),
     private val triggerAtMs: List<Long> = emptyList(),
     private val resume: ResumeStore? = null,
 ) {
@@ -32,7 +32,7 @@ class PlaylistRunner(
     private var index = 0
     private var timerJob: Job? = null
 
-    // The asset handed to start() or play() that hasn't reported Started yet.
+    // The asset handed to play() that hasn't reported Started yet.
     private var awaiting: GaplessAsset? = null
 
     fun start() {
@@ -48,13 +48,13 @@ class PlaylistRunner(
             log("Resuming ${asset.id} at ${positionMs}ms")
         }
         awaiting = first
-        controller.start(first)
+        controller.play(first)
         resume?.let { store ->
             scope.launch {
                 while (true) {
                     delay(RESUME_SAVE_MS)
                     val shown = controller.currentState.value?.asset ?: continue
-                    store.save(shown.id, controller.videoPosition()?.positionMs ?: 0L)
+                    store.save(shown.id, controller.videoPositionMs() ?: 0L)
                 }
             }
         }
@@ -99,7 +99,6 @@ class PlaylistRunner(
                 // A failed staged asset needs nothing: play() loads it again on its turn.
                 if (event.asset.id == awaiting?.id) skipAhead()
             }
-            is GaplessEvent.Preloading -> log("Preloading: ${event.asset.id}")
             is GaplessEvent.Recovered -> Log.w(
                 TAG,
                 prefix + "Recovered: ${event.asset.id} [${event.playbackId}] ${event.cause}, attempt ${event.attempt}" +
@@ -131,20 +130,6 @@ class PlaylistRunner(
             playNext()
         }
     }
-
-    private val GaplessEvent.asset: GaplessAsset
-        get() = when (this) {
-            is GaplessEvent.Started -> asset
-            is GaplessEvent.Ended -> asset
-            is GaplessEvent.Completed -> asset
-            is GaplessEvent.PlaybackError -> asset
-            is GaplessEvent.Preloading -> asset
-            is GaplessEvent.PreloadMissed -> asset
-            is GaplessEvent.PreloadError -> asset
-            is GaplessEvent.DecoderLimitReached -> asset
-            is GaplessEvent.Recovered -> asset
-            is GaplessEvent.Ready -> asset
-        }
 
     private val prefix = if (name.isEmpty()) "" else "[$name] "
 

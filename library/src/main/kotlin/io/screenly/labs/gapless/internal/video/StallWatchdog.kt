@@ -15,11 +15,13 @@ import androidx.media3.common.Player
 internal class StallWatchdog(
     private val slots: VideoSlots,
     private val handler: Handler,
-    /** How long without progress counts as a stall; zero or less never does. */
-    /** Changed with the config; see [DualVideoStateMachine.updateConfig]. */
+    /**
+     * How long without progress counts as a stall; zero or less never does. Changed with the
+     * config; see [DualVideoStateMachine.updateConfig].
+     */
     var timeoutMs: Long,
     /** When [slot]'s player last released a frame, on the elapsed-realtime clock; zero for none. */
-    private val lastFrameAt: (slot: Int) -> Long = { 0L },
+    private val lastFrameAt: (slot: Int) -> Long,
     /** [slot]'s clip advanced. */
     private val onProgress: (slot: Int, now: Long) -> Unit,
     /** [slot]'s clip has stalled. The callback may stop the watchdog. */

@@ -61,28 +61,28 @@ class MainActivity : ComponentActivity() {
 
         var index = 0
         var timerJob: Job? = null
-        val manager = GaplessController(scope = lifecycleScope)
-        manager.start(assets[index++].spec)
+        val controller = GaplessController(scope = lifecycleScope)
+        controller.play(assets[index++].spec)
 
         lifecycleScope.launch {
-            manager.events.collect { event ->
+            controller.events.collect { event ->
                 if (event is GaplessEvent.Started) {
                     timerJob?.cancel()
                     val current = assets.first { it.spec.id == event.asset.id }
                     val next = assets[index++ % assets.size]
-                    manager.prepareNext(next.spec)
+                    controller.prepareNext(next.spec)
                     // Started can arrive a little after the clip began; time from its timestamp.
                     val elapsed = System.currentTimeMillis() - event.timestamp
                     timerJob = launch {
                         delay(current.durationMs - elapsed)
-                        manager.play(next.spec)
+                        controller.play(next.spec)
                     }
                 }
             }
         }
 
         setContent {
-            GaplessPlayer(modifier = Modifier.fillMaxSize(), controller = manager)
+            GaplessPlayer(modifier = Modifier.fillMaxSize(), controller = controller)
         }
     }
 }

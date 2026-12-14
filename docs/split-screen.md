@@ -40,7 +40,7 @@ Box(Modifier.fillMaxSize()) {
     GaplessPlayer(corner, Modifier.fillMaxSize(), decoders = decoders)
 }
 
-corner.start(GaplessAsset.Web(id = "clock", uri = clockUrl, placement = GaplessPlacement(x = 0.7f, y = 0.7f, width = 0.3f, height = 0.3f)))
+corner.play(GaplessAsset.Web(id = "clock", uri = clockUrl, placement = GaplessPlacement(x = 0.7f, y = 0.7f, width = 0.3f, height = 0.3f)))
 ```
 
 The default placement, `GaplessPlacement.Full`, is the whole player. The asset's `fit` and `backgroundColor`
@@ -71,7 +71,7 @@ class Schedule(
 
     fun start() {
         scope.launch { controller.events.collect(::onEvent) }
-        controller.start(items[0].first)
+        controller.play(items[0].first)
     }
 
     private fun onEvent(event: GaplessEvent) {
@@ -144,11 +144,12 @@ val fullScreen = listOf(
 val cutAt = System.currentTimeMillis() + 3_000
 ```
 
-A player whose asset is the same as the one it shows keeps playing, so a ticker runs on across layout
-changes when each layout passes an equal asset. Assets are compared by value, `revision` included, except a
-`Content`'s composable. An asset with anything changed is a new item, and that includes its `placement`: it
-is loaded at its new place and cut to, so a video starts from the beginning and a page loads again. A playing
-video can't be moved or resized without restarting it, unless the player itself is resized with Compose.
+Skip the players whose asset doesn't change, and they keep playing, so a ticker runs on across layout
+changes. A `play` of the asset a player already shows loads it again and cuts to it. Assets are compared by
+value, except a `Content`'s composable. An asset with anything changed is a new item, and that includes its
+`placement`: it is loaded at its new place and cut to, so a video starts from the beginning and a page loads
+again. A playing video can't be moved or resized without restarting it, unless the player itself is resized
+with Compose.
 
 Schedules for single players and layout changes mix freely: run a schedule in each player inside a layout,
 and switch layouts around them. When you switch, cancel the timers of the schedules the new layout replaces.

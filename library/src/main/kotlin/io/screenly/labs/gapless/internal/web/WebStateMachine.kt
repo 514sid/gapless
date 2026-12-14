@@ -279,9 +279,9 @@ internal class WebStateMachine(
      * Puts [slot] on screen. A page is loaded and running in the hidden slot before it is shown,
      * and nothing in the web platform tells it so: `document.visibilityState` is "visible"
      * throughout. So the hidden slot is kept silent, and the page is told when its turn comes:
-     * `gapless.isShown()` turns true and a `gaplessshown` event fires on its window.
+     * `gapless.isShown()` turns true and a `gaplessshown` event fires on its window. It gets its
+     * sound unless its item is [muted].
      */
-    /** Puts [slot]'s page on screen. It gets its sound unless its item is [muted]. */
     private fun reveal(slot: Int, muted: Boolean) {
         renderState = renderState.copy(activeSlot = slot)
         shownView = views[slot]
@@ -533,10 +533,6 @@ internal class WebStateMachine(
 
     fun release() {
         logDebug("release(): Destroying WebViews to free memory.")
-        transitionJob?.cancel()
-        prepareJob?.cancel()
-        refreshJob?.cancel()
-        commitDeferred?.cancel()
         clear()
         for (slot in views.indices) {
             val view = views[slot] ?: continue

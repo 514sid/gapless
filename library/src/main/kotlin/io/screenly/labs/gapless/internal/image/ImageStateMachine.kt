@@ -178,10 +178,6 @@ internal class ImageStateMachine(
         return targetW to targetH
     }
 
-    /**
-     * A slot's own decode failed (out of memory, say) after its preload succeeded. Without this the
-     * slot just shows black and nobody hears about it.
-     */
     /** The image passed to [play] is decoded and on screen. */
     var onShown: ((playbackId: UUID) -> Unit)? = null
 
@@ -227,6 +223,10 @@ internal class ImageStateMachine(
         onCompleted?.invoke(playbackId)
     }
 
+    /**
+     * A slot's own decode failed (out of memory, say) after its preload succeeded. Without this the
+     * slot just shows black and nobody hears about it.
+     */
     fun onDisplayError(slot: ImageSlotState, message: String) {
         // A slot still waiting for its preload has no image yet, and Coil reports that empty
         // request as an error. Nothing was decoded, so nothing failed.

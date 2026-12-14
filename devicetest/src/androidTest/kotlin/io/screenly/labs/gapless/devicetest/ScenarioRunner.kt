@@ -221,7 +221,7 @@ class ScenarioRunner(private val scenario: Scenario) {
         var current = assets.first()
         recorder.play(player, current.id, System.nanoTime())
         var mark = events.value.size
-        controller.start(current)
+        controller.play(current)
         var startedAt = awaitStart(current, STARTUP_MS, mark) ?: run {
             if (!failing(current)) problems += "${current.id} never started"
             System.nanoTime()

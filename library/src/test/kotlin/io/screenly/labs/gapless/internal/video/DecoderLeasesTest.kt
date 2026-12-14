@@ -13,11 +13,11 @@ import org.robolectric.annotation.Config
 class DecoderLeasesTest {
     private val revoked = mutableListOf<Int>()
 
-    private fun leases(budget: DecoderBudget?) = DecoderLeases(budget, onRevoked = { revoked += it })
+    private fun leases(budget: DecoderBudget) = DecoderLeases(budget, onRevoked = { revoked += it })
 
     @Test
-    fun `without a budget every slot gets a decoder and nothing is counted`() {
-        val leases = leases(null)
+    fun `with no limit every slot gets a decoder`() {
+        val leases = leases(DecoderBudget(DecoderBudget.UNLIMITED))
 
         assertTrue(leases.acquire(0, playing = true))
         assertTrue(leases.acquire(1, playing = false))

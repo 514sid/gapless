@@ -4,65 +4,30 @@ import androidx.compose.runtime.Composable
 
 /**
  * A single piece of media to play: a [Video], an [Image], a [Web] page, a TV [Input], or the app's
- * own [Content]. The type decides how it
- * is rendered. A host that gets a MIME type from its content source can pick the type with
- * [kindOf].
+ * own [Content]. The type decides how it is rendered.
  *
- * Every asset has:
- * - [id]: a unique identifier.
- * - [uri]: a local file path, `content://` URI, or remote URL.
- * - [fit]: how content whose shape differs from the player's is fitted to it.
- * - [backgroundColor]: the colour of the bars around content that doesn't fill the player. Fully
- *   transparent makes the asset see-through, so what is behind the player shows where it draws nothing; a web
- *   page then has no white behind it either.
- * - [requestHeaders]: HTTP headers sent with the asset's requests.
- * - [revision]: bumped by the app to make an asset that is otherwise unchanged count as new.
- *
- * Two assets are the same when they are equal in every field, [revision] included, except a
- * [Content]'s composable. [GaplessController.play] cuts to a staged asset only if it is the same
- * as the one played.
+ * Two assets are the same when they are equal in every field, except a [Content]'s composable.
+ * [GaplessController.play] cuts to a staged asset only if it is the same as the one played; any
+ * other asset is loaded afresh. To load an asset that hasn't changed again, for example a file
+ * replaced on the server under the same address, give it a new [id].
  */
 public sealed interface GaplessAsset {
     /** Unique identifier for this asset. */
     public val id: String
 
-    /** Local file path, `content://` URI, or remote URL to the media. */
-    public val uri: String
-
-    /**
-     * How content whose shape differs from the player's is fitted to it: scaled to fit inside, to
-     * cover, stretched, or at its own size. Defaults to [GaplessFit.Contain], which shows all of
-     * it with bars around it.
-     */
-    public val fit: GaplessFit
-
     /**
      * The colour of the bars around content that doesn't fill the player, as ARGB, such as
-     * `0xFF202020.toInt()` or `Color.White.toArgb()`. Defaults to opaque black. A transparent
-     * colour shows black, the player's own background.
+     * `0xFF202020.toInt()` or `Color.White.toArgb()`. Defaults to opaque black. Fully transparent
+     * makes the asset see-through, so what is behind the player shows where it draws nothing; a
+     * web page then has no white behind it either.
      */
     public val backgroundColor: Int
-
-    /**
-     * HTTP headers sent with the asset's requests, such as `Authorization` or a cookie. Each type
-     * says which requests carry them. RTSP streams and local files ignore them. Names can't be
-     * blank or contain spaces or colons, and values can't contain line breaks.
-     */
-    public val requestHeaders: Map<String, String>
 
     /**
      * Where on the player the asset is shown. The default fills the player. Each asset has its
      * own, so one cut can move content to another part of the screen.
      */
     public val placement: GaplessPlacement
-
-    /**
-     * Bumped by the app to make an asset count as new when nothing else about it changed: a file
-     * replaced on the server under the same address, or a page to load afresh. [GaplessController.play]
-     * with a list then loads it again and cuts to it instead of keeping the one on screen. Defaults
-     * to 0.
-     */
-    public val revision: Int
 
     /**
      * A video file or stream, played by ExoPlayer. A file with sound and no video track, such as
@@ -83,35 +48,35 @@ public sealed interface GaplessAsset {
      * host still drives the transition with [GaplessController.play]; if the clip reaches this end
      * before then, it holds on the last frame (it never auto-advances). VOD only; leave null for
      * live streams.
-     * @property requestHeaders Sent with every request for the video: the file, or a stream's
-     * manifest, segments and keys.
+     * @property uri The file or stream: a local path, `content://` URI, or remote URL.
+     * @property fit How a video whose shape differs from the player's is fitted to it; see
+     * [GaplessFit]. Defaults to [GaplessFit.Contain], which shows all of it with bars around it.
+     * @property requestHeaders HTTP headers sent with every request for the video: the file, or a
+     * stream's manifest, segments and keys. RTSP streams and local files ignore them. Names can't be
+     * blank or contain spaces or colons, and values can't contain line breaks.
      * @property rtspTransport RTSP streams only: whether the video arrives over UDP, the default,
      * or TCP. See [GaplessRtspTransport]. Other videos ignore it.
      * @property timeline Experimental. Keeps the clip to a start time on the controller's clock
      * wherever it plays; see [GaplessTimeline]. Null, the default, plays it freely, unless
-     * [GaplessController.play] gives a start time. It isn't part of what makes two assets the same:
-     * a layout that states a kept clip's timeline again keeps the clip and takes the new timeline.
-     * VOD only.
+     * [GaplessController.play] gives a start time. VOD only.
      * @property startPositionMs Where in the clip to start, in milliseconds, each time it's loaded:
-     * for example where it was when the app last saved [GaplessController.videoPosition], to resume
-     * after a restart. Null, the default, starts at the beginning. A [timeline] decides the position
-     * instead when there is one. Like the timeline, it isn't part of what makes two assets the same.
-     * VOD only.
+     * for example where it was when the app last saved [GaplessController.videoPositionMs], to
+     * resume after a restart. Null, the default, starts at the beginning. A [timeline] decides the
+     * position instead when there is one. VOD only.
      */
     public data class Video(
         override val id: String,
-        override val uri: String,
+        val uri: String,
         val mimeType: String? = null,
         val width: Int? = null,
         val height: Int? = null,
         val volume: Float = 0f,
         val durationMs: Long? = null,
-        override val fit: GaplessFit = GaplessFit.Contain,
+        val fit: GaplessFit = GaplessFit.Contain,
         override val backgroundColor: Int = BLACK,
-        override val requestHeaders: Map<String, String> = emptyMap(),
+        val requestHeaders: Map<String, String> = emptyMap(),
         override val placement: GaplessPlacement = GaplessPlacement.Full,
         val rtspTransport: GaplessRtspTransport = GaplessRtspTransport.Udp,
-        override val revision: Int = 0,
         val timeline: GaplessTimeline? = null,
         val startPositionMs: Long? = null,
     ) : GaplessAsset
@@ -125,17 +90,20 @@ public sealed interface GaplessAsset {
      * [GaplessController.play]. With a count it plays that many times from its first frame, stops
      * on its last, and [GaplessEvent.Completed] is emitted, as for a video that reaches its end.
      * Still images ignore it.
-     * @property requestHeaders Sent with the image's download.
+     * @property uri The image: a local path, `content://` URI, or remote URL.
+     * @property fit How an image whose shape differs from the player's is fitted to it; see
+     * [GaplessFit]. Defaults to [GaplessFit.Contain].
+     * @property requestHeaders HTTP headers sent with the image's download, under the same rules as
+     * [Video.requestHeaders].
      */
     public data class Image(
         override val id: String,
-        override val uri: String,
+        val uri: String,
         val animationLoops: Int? = null,
-        override val fit: GaplessFit = GaplessFit.Contain,
+        val fit: GaplessFit = GaplessFit.Contain,
         override val backgroundColor: Int = BLACK,
-        override val requestHeaders: Map<String, String> = emptyMap(),
+        val requestHeaders: Map<String, String> = emptyMap(),
         override val placement: GaplessPlacement = GaplessPlacement.Full,
-        override val revision: Int = 0,
     ) : GaplessAsset
 
     /**
@@ -168,12 +136,16 @@ public sealed interface GaplessAsset {
      * @property muted Keep the page silent while it is on screen, as it already is while it loads
      * out of sight. Off by default. A page has no volume level, only sound or none. It needs a
      * WebView that supports muting; on an older one the page is not muted.
-     * @property requestHeaders Sent with the request for the page itself, and again on each
-     * refresh, not with the scripts, images or frames it loads; those use the page's cookies.
+     * @property uri The page's URL.
+     * @property fit How the page is fitted to the player when [viewportWidth] and [viewportHeight]
+     * are given; see [GaplessFit]. Defaults to [GaplessFit.Contain].
+     * @property requestHeaders HTTP headers sent with the request for the page itself, and again on
+     * each refresh, not with the scripts, images or frames it loads; those use the page's cookies.
+     * The same rules apply as for [Video.requestHeaders].
      */
     public data class Web(
         override val id: String,
-        override val uri: String,
+        val uri: String,
         val viewportWidth: Int? = null,
         val viewportHeight: Int? = null,
         val refreshIntervalMs: Long? = null,
@@ -181,11 +153,10 @@ public sealed interface GaplessAsset {
         val javaScriptOrigins: Set<String>? = null,
         val waitForPageReady: Boolean = false,
         val muted: Boolean = false,
-        override val fit: GaplessFit = GaplessFit.Contain,
+        val fit: GaplessFit = GaplessFit.Contain,
         override val backgroundColor: Int = BLACK,
-        override val requestHeaders: Map<String, String> = emptyMap(),
+        val requestHeaders: Map<String, String> = emptyMap(),
         override val placement: GaplessPlacement = GaplessPlacement.Full,
-        override val revision: Int = 0,
     ) : GaplessAsset
 
     /**
@@ -201,24 +172,18 @@ public sealed interface GaplessAsset {
      * input is drawn beneath every view in the window, it can't be shown in a rotated player, and only
      * one can be shown at a time. Playing the same input again keeps it tuned.
      *
-     * @property inputId The input's id, from [android.media.tv.TvInputInfo.getId]. It is also the
-     * asset's [uri].
+     * @property inputId The input's id, from [android.media.tv.TvInputInfo.getId].
+     * @property fit How the input's picture is fitted to the player; see [GaplessFit].
      * @property volume The input's sound, from 0.0 (silent) to 1.0 (full). Defaults to 0.0.
      */
     public data class Input(
         override val id: String,
         val inputId: String,
         val volume: Float = 0f,
-        override val fit: GaplessFit = GaplessFit.Contain,
+        val fit: GaplessFit = GaplessFit.Contain,
         override val backgroundColor: Int = BLACK,
         override val placement: GaplessPlacement = GaplessPlacement.Full,
-        override val revision: Int = 0,
-    ) : GaplessAsset {
-        override val uri: String get() = inputId
-
-        /** An input makes no HTTP requests. */
-        override val requestHeaders: Map<String, String> get() = emptyMap()
-    }
+    ) : GaplessAsset
 
     /**
      * The app's own Compose UI shown as an asset: a clock, a queue panel, a menu board, the song
@@ -227,11 +192,11 @@ public sealed interface GaplessAsset {
      *
      * The next content is composed out of sight in the player's second slot when it is staged, so
      * the cut to it is seamless, and [GaplessEvent.Started] comes once it has been drawn. It fills
-     * its [placement] on [backgroundColor]; [fit] has no effect.
+     * its [placement] on [backgroundColor].
      *
-     * Two `Content` assets with the same [id], [revision], [backgroundColor] and [placement] are
-     * the same, whatever their [content], so a staged one is cut to by [GaplessController.play]
-     * with a new composable too. Bump [revision] to count it as new.
+     * Two `Content` assets with the same [id], [backgroundColor] and [placement] are the same,
+     * whatever their [content], so a staged one is cut to by [GaplessController.play] with a new
+     * composable too. Give it a new [id] to count it as new.
      *
      * @property content What to show. It fills the asset's placement.
      */
@@ -240,47 +205,9 @@ public sealed interface GaplessAsset {
         val content: @Composable () -> Unit,
         override val backgroundColor: Int = BLACK,
         override val placement: GaplessPlacement = GaplessPlacement.Full,
-        override val revision: Int = 0,
-    ) : GaplessAsset {
-        /** App content has no address: this is `content:` and the [id]. */
-        override val uri: String get() = "content:$id"
-
-        /** App content fills its placement; fit has no effect. */
-        override val fit: GaplessFit get() = GaplessFit.Contain
-
-        /** App content makes no requests of its own through the library. */
-        override val requestHeaders: Map<String, String> get() = emptyMap()
-    }
-
-    /** Which asset type plays a MIME type; see [GaplessAsset.kindOf]. */
-    public enum class Kind { Video, Image, Web }
+    ) : GaplessAsset
 
     public companion object {
         private const val BLACK = 0xFF000000.toInt()
-
-        private val STREAMING_MIMES = setOf(
-            "application/x-mpegurl",
-            "application/vnd.apple.mpegurl",
-            "application/dash+xml",
-            "application/vnd.ms-sstr+xml",
-            "application/x-rtsp",
-        )
-        private val WEB_MIMES = setOf("text/html", "application/xhtml+xml")
-
-        /**
-         * The asset type that plays [mimeType], or null if none does: [Kind.Video] for `video/`
-         * types and HLS, DASH, SmoothStreaming and RTSP streams, [Kind.Image] for `image/` types,
-         * and [Kind.Web] for `text/html` and `application/xhtml+xml`. Matching ignores case and
-         * parameters such as `; charset=utf-8`.
-         */
-        public fun kindOf(mimeType: String): Kind? {
-            val base = mimeType.substringBefore(';').trim().lowercase()
-            return when {
-                base.startsWith("video/") || base in STREAMING_MIMES -> Kind.Video
-                base.startsWith("image/") -> Kind.Image
-                base in WEB_MIMES -> Kind.Web
-                else -> null
-            }
-        }
     }
 }

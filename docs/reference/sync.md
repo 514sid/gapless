@@ -10,10 +10,10 @@ Give the clock to the controller and play each asset at its slot's start time:
 
 ```kotlin
 @OptIn(ExperimentalGaplessApi::class)
-val manager = GaplessController(lifecycleScope, clock = GaplessClock { sharedClock.nowMs() })
+val controller = GaplessController(lifecycleScope, clock = GaplessClock { sharedClock.nowMs() })
 
 // At each slot boundary on the shared clock:
-manager.play(next, startAtMs = slotStart)
+controller.play(next, startAtMs = slotStart)
 ```
 
 An asset of any kind whose start time is still ahead waits for it, so call `play` a few hundred
@@ -75,7 +75,7 @@ val wall = GaplessAsset.Video(
     durationMs = 30_000,
     timeline = GaplessTimeline(startAtMs = scheduleStart, loop = true),
 )
-manager.play(wall)   // stays on the shared clock with no start time given
+controller.play(wall)   // stays on the shared clock with no start time given
 ```
 
 At any moment such a clip should be at the time since `startAtMs`, and with `loop` that time

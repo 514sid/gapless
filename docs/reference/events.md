@@ -1,18 +1,17 @@
 # `GaplessEvent`
 
-Collect from `manager.events`:
+Collect from `controller.events`:
 
 ```kotlin
 lifecycleScope.launch {
-    manager.events.collect { event ->
+    controller.events.collect { event ->
         when (event) {
             is GaplessEvent.Started       -> log("Playing: ${event.asset.id} [${event.playbackId}]")
             is GaplessEvent.Ended         -> log("Replaced: ${event.asset.id}")
             is GaplessEvent.Completed     -> log("Played to its end: ${event.asset.id}")
-            is GaplessEvent.Preloading    -> log("Buffering next: ${event.asset.id}")
             is GaplessEvent.PlaybackError -> log("Error on ${event.asset.id}: ${event.message}")
             is GaplessEvent.PreloadError  -> log("Could not load ${event.asset.id}: ${event.message}")
-            is GaplessEvent.PreloadMissed -> log("Preload not ready for ${event.asset.id}: took ${event.elapsedMs}ms")
+            is GaplessEvent.PreloadMissed -> log("Cut to ${event.asset.id} before it was ready, after ${event.elapsedMs}ms")
             is GaplessEvent.DecoderLimitReached ->
                 log("No decoder within the limit of ${event.maxVideoDecoders} for ${event.asset.id}")
             is GaplessEvent.Recovered     -> log("Retried ${event.asset.id} after ${event.cause}: ${event.message}")
@@ -21,6 +20,8 @@ lifecycleScope.launch {
     }
 }
 ```
+
+Every event has the `asset` it's about, so `event.asset` works without matching the type first.
 
 `Started.cutLatencyMs` is how long the cut took to reach the screen, from when the library made it,
 once the asset could be shown, to `timestamp`. It's null when the player never confirmed the start. An
@@ -88,7 +89,7 @@ applies to the running players, and the app can keep the choice for that device:
 
 ```kotlin
 var faultsWithTwoDecoders = 0
-manager.events.collect { event ->
+controller.events.collect { event ->
     if (event is GaplessEvent.Recovered && event.otherDecoderOpen && ++faultsWithTwoDecoders >= 3) {
         decoders.maxVideoDecoders = videoPlayers // 1 for a single full-screen player
         prefs.edit { putBoolean("hardCuts", true) }

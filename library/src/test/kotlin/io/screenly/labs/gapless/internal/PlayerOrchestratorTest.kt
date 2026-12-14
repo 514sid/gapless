@@ -30,7 +30,8 @@ class PlayerOrchestratorTest {
     private val limits = mutableListOf<Pair<java.util.UUID, Int>>()
 
     private fun start(
-        budget: io.screenly.labs.gapless.internal.video.DecoderBudget? = null,
+        budget: io.screenly.labs.gapless.internal.video.DecoderBudget =
+            io.screenly.labs.gapless.internal.video.DecoderBudget(io.screenly.labs.gapless.internal.video.DecoderBudget.UNLIMITED),
     ): PlayerOrchestrator =
         PlayerOrchestrator(
             context = ApplicationProvider.getApplicationContext(),

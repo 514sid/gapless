@@ -42,7 +42,7 @@ class GaplessControllerSequenceTest {
 
     /** A controller and a fake player that records commands and events. */
     private inner class Harness(scope: TestScope, var autoShow: Boolean = true) {
-        val controller = GaplessController(scope.backgroundScope, preloadMs, readyTimeoutMs)
+        val controller = GaplessController(scope.backgroundScope, readyTimeoutMs)
         val commands = mutableListOf<PlayerCommand>()
         val events = mutableListOf<GaplessEvent>()
         val ready = mutableSetOf<UUID>()
@@ -75,7 +75,7 @@ class GaplessControllerSequenceTest {
     private fun TestScope.startedWith(asset: GaplessAsset): Harness =
         Harness(this).also {
             runCurrent()
-            it.controller.start(asset)
+            it.controller.play(asset)
             settle()
         }
 
@@ -158,7 +158,7 @@ class GaplessControllerSequenceTest {
         runCurrent()
         assertNull(h.controller.currentState.value)
 
-        h.controller.start(video("b"))
+        h.controller.play(video("b"))
         settle()
 
         assertEquals("b", h.currentId)
@@ -173,7 +173,7 @@ class GaplessControllerSequenceTest {
         val staged = h.prepares.last()
 
         h.controller.stop()
-        h.controller.start(video("c"))
+        h.controller.play(video("c"))
         settle()
         h.controller.play(video("b"))
         runCurrent()
@@ -202,9 +202,8 @@ class GaplessControllerSequenceTest {
     fun `reports about the stopped asset that arrive after stop are ignored`() = runTest {
         val h = Harness(this, autoShow = false)
         runCurrent()
-        h.controller.start(video("a"))
-        advanceTimeBy(preloadMs + 1)
-        runCurrent()
+        h.controller.play(video("a"))
+        settle()
         val a = h.plays.single()
 
         h.controller.stop()
@@ -224,11 +223,11 @@ class GaplessControllerSequenceTest {
         val h = Harness(this)
         runCurrent()
         repeat(20) { i ->
-            h.controller.start(video("s$i"))
+            h.controller.play(video("s$i"))
             if (i % 3 == 0) advanceTimeBy(preloadMs / 2)
             h.controller.stop()
         }
-        h.controller.start(video("last"))
+        h.controller.play(video("last"))
         settle()
 
         assertEquals("last", h.currentId)
@@ -372,7 +371,7 @@ class GaplessControllerSequenceTest {
 
         repeat(600) {
             when (rnd.nextInt(100)) {
-                in 0..4 -> rnd.nextOf(ids).let { note("start($it)"); h.controller.start(video(it)) }
+                in 0..4 -> rnd.nextOf(ids).let { note("start($it)"); h.controller.play(video(it)) }
                 in 5..24 -> rnd.nextOf(ids).let { note("prepareNext($it)"); h.controller.prepareNext(video(it)) }
                 in 25..44 -> rnd.nextOf(ids).let { note("play($it)"); h.controller.play(video(it)) }
                 in 45..48 -> {
@@ -411,7 +410,7 @@ class GaplessControllerSequenceTest {
         h.controller.stop()
         runCurrent()
         rules.stopped(::context)
-        h.controller.start(video("after"))
+        h.controller.play(video("after"))
         settle()
         rules.check(::context)
         assertEquals("after", h.currentId) { "start after the stream didn't play; ${context()}" }

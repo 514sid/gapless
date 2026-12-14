@@ -70,12 +70,11 @@ internal fun DualVideoPlayer(
     ) {
         if (state.surfaceView) {
             val first = state.activeSlot == 0
-            VideoSlot(
+            SurfaceSlot(
                 view = state.viewA,
                 size = if (first) state.sizeA else state.sizeB,
                 framing = if (first) state.framingA else state.framingB,
                 isActive = visible,
-                surfaceView = true,
             )
             return@Box
         }
@@ -121,13 +120,11 @@ private fun DualVideoPlayerState.framingOf(slot: Int) = when (slot) {
 }
 
 @Composable
-internal fun VideoSlot(
+private fun SurfaceSlot(
     view: View,
     size: ContentSize?,
     framing: Framing,
     isActive: Boolean,
-    surfaceView: Boolean,
-    showPicture: Boolean = true,
 ) {
     // A surface taken off the screen is gone at once, while the window frame that draws what
     // replaces it is still on its way, which would show as a few frames of black. So it stays where
@@ -141,16 +138,15 @@ internal fun VideoSlot(
             lingering = false
         }
     }
-    val offScreen = surfaceView && !isActive && !lingering
+    val offScreen = !isActive && !lingering
     Box(
         modifier = Modifier
             .then(if (offScreen) Modifier.offScreen() else Modifier)
             .placed(framing.placement)
-            .graphicsLayer { alpha = if (isActive || surfaceView) 1f else 0f }
             .background(Color(framing.backgroundColor))
             .clipToBounds(),
     ) {
-        VideoView(view, size, framing, showPicture)
+        VideoView(view, size, framing, showPicture = true)
     }
 }
 

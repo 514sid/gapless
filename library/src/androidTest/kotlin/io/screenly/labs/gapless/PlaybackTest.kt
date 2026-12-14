@@ -35,7 +35,7 @@ class PlaybackTest {
         PlayerHarness(GaplessVideoConfig(surfaceView = true)).use { p ->
             val still = image("still")
             val clip = video("clip")
-            p.controller.start(still)
+            p.controller.play(still)
             assertNotNull("the image never started", p.await<GaplessEvent.Started>(STARTUP_MS) { it.asset == still })
             p.controller.prepareNext(clip)
             delay(3_000)
@@ -56,7 +56,7 @@ class PlaybackTest {
     fun aSettingAppliedInPlaceLeavesTheVideoPlaying() = runBlocking {
         PlayerHarness().use { p ->
             val clip = video("clip")
-            p.controller.start(clip)
+            p.controller.play(clip)
             val started = p.await<GaplessEvent.Started>(STARTUP_MS) { it.asset == clip }
             assertNotNull("the video never started", started)
             delay(2_000)
@@ -76,7 +76,7 @@ class PlaybackTest {
     fun rebuiltPlayersResumeTheVideoWhereItWas() = runBlocking {
         PlayerHarness().use { p ->
             val clip = video("clip")
-            p.controller.start(clip)
+            p.controller.play(clip)
             val first = p.await<GaplessEvent.Started>(STARTUP_MS) { it.asset == clip }
             assertNotNull("the video never started", first)
             delay(2_000)
@@ -102,7 +102,7 @@ class PlaybackTest {
         PlayerHarness().use { p ->
             val clip = video("clip")
             val timer = page("timer")
-            p.controller.start(clip)
+            p.controller.play(clip)
             assertNotNull("the video never started", p.await<GaplessEvent.Started>(STARTUP_MS) { it.asset == clip })
             p.controller.prepareNext(timer)
             delay(2_000)
@@ -121,7 +121,7 @@ class PlaybackTest {
         PlayerHarness(config).use { p ->
             val a = video("a")
             val b = video("b")
-            p.controller.start(a)
+            p.controller.play(a)
             val startedA = p.await<GaplessEvent.Started>(STARTUP_MS) { it.asset == a }
             assertNotNull("the first video never started", startedA)
             p.controller.prepareNext(b)

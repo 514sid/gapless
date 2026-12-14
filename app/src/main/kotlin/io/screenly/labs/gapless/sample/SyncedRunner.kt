@@ -52,7 +52,7 @@ class SyncedRunner(
     private val player: Int = 0,
     private val wall: Boolean = false,
     val controller: GaplessController =
-        GaplessController(scope = scope, preloadMs = 3_000, clock = GaplessClock { sync.now() }),
+        GaplessController(scope = scope, clock = GaplessClock { sync.now() }),
     private val resolve: (List<String>) -> List<SampleItem>?,
 ) {
     // Player 0 logs as it always has, which samples/sync/compare.py reads; other players say which.

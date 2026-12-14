@@ -21,7 +21,7 @@ The single engine also had a race where the end-of-clip pause landed on the next
 
 ### Decoder fallback off by default (#45)
 
-When a second hardware decoder won't open, Media3 can fall back to a software decoder. On the TCL TV, with two players, the software codec took 122% of a core at 1080p and playback stuttered badly. With fallback off, the engine switches to hard cuts and stays on hardware, which plays smoothly. Formats only a software decoder supports still play in software.
+When a second hardware decoder won't open, Media3 can fall back to a software decoder. On the TCL TV, with two players, the software codec took 122% of a core at 1080p and playback stuttered badly. With fallback off, the clip whose second decoder failed gets a hard cut and stays on hardware, which plays smoothly. Formats only a software decoder supports still play in software.
 
 ### A hard cut draws into the outgoing clip's TextureView (#103)
 

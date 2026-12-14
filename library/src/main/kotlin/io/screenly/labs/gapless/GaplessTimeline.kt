@@ -2,9 +2,8 @@ package io.screenly.labs.gapless
 
 /**
  * Where a video should be at any moment, on the controller's [GaplessClock]: its position is zero
- * at [startAtMs]. A video given one is kept to it wherever and whenever it plays, through
- * [GaplessController.play], a layout or [GaplessController.start], so screens sharing a clock
- * show the same frame.
+ * at [startAtMs]. A video given one is kept to it wherever and whenever it plays, whichever
+ * [GaplessController.play] cuts to it, so screens sharing a clock show the same frame.
  *
  * Experimental, like the rest of synced playback ([ExperimentalGaplessApi]): its shape may change
  * in any release. It carries no opt-in marker, since a marker here would demand one of every app

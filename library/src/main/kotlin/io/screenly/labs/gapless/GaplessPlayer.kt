@@ -93,7 +93,6 @@ private fun Player(
     val probe = remember(diagnostics) { diagnostics?.let { VideoProbe(it) } }
     // A SurfaceView can't be turned, so a rotated player draws on TextureViews.
     val surfaceView = videoConfig.surfaceView && rotation == GaplessRotation.Deg0
-    val pageRotation = rotation.degrees
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -131,7 +130,7 @@ private fun Player(
         }
     }
 
-    SideEffect { orchestrator.updateRotation(pageRotation) }
+    SideEffect { orchestrator.updateRotation(rotation.degrees) }
     SideEffect { orchestrator.updateVideoConfig(videoConfig) }
 
     Box(modifier = modifier) {

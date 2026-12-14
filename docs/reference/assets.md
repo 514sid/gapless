@@ -6,20 +6,26 @@ An asset is a `GaplessAsset.Video`, a `GaplessAsset.Image`, a `GaplessAsset.Web`
 
 ```kotlin
 id              = "unique-id",          // stable across list updates
-uri             = "https://...",        // local path, content://, or remote URL
-fit             = GaplessFit.Contain,   // Contain (default), Cover, Stretch or Original
 backgroundColor = 0xFF000000.toInt(),   // ARGB colour of the bars around content that doesn't fill the player
-requestHeaders  = mapOf("Authorization" to "Bearer ..."), // sent with the asset's requests
 placement       = GaplessPlacement.Full, // the part of the player it fills, as fractions; the default is all of it
-revision        = 0,                    // bump to make an otherwise unchanged asset count as new
 ```
 
-Two assets are the same when they are equal in every field, `revision` included, except a `Content`'s
-composable and a video's `timeline` and `startPositionMs`, which say where it plays from rather than what
-it is. `play` cuts to a staged asset only if it is the same as the one played. A staged asset with the
-same `id` but anything else changed, a new `uri` say, is loaded again rather than cut to. An app that changes
-several players at once uses the same comparison to leave alone a player whose asset hasn't changed; see
-[Changing the whole layout](players.md#changing-the-whole-layout).
+Videos, images and pages also have these:
+
+```kotlin
+uri             = "https://...",        // local path, content://, or remote URL
+fit             = GaplessFit.Contain,   // Contain (default), Cover, Stretch or Original
+requestHeaders  = mapOf("Authorization" to "Bearer ..."), // sent with the asset's requests
+```
+
+A TV input has `fit` too. App content has neither: it fills its placement.
+
+Two assets are the same when they are equal in every field, except a `Content`'s composable. `play` cuts
+to a staged asset only if it is the same as the one played. A staged asset with the same `id` but anything
+else changed, a new `uri` or `startPositionMs` say, is loaded again rather than cut to. To load an asset
+that hasn't changed again, for example a file replaced on the server under the same address, give it a new
+`id`. An app that changes several players at once uses the same comparison to leave alone a player whose
+asset hasn't changed; see [Changing the whole layout](players.md#changing-the-whole-layout).
 
 The rest belong to one type:
 
@@ -56,22 +62,12 @@ themselves, and works out a file's format from its content, so it's only needed 
 doesn't say what it is. When set, it must be a `video/*` type or an HLS, DASH, SmoothStreaming or RTSP stream
 type.
 
-If your content source gives you MIME types, `GaplessAsset.kindOf(mimeType)` says which type plays it:
-`Kind.Video` for `video/*` and stream types, `Kind.Image` for `image/*`, `Kind.Web` for `text/html` and
-`application/xhtml+xml`, or null for anything else. It ignores case and parameters such as `; charset=utf-8`.
-
-```kotlin
-val asset = when (GaplessAsset.kindOf(item.mimeType)) {
-    GaplessAsset.Kind.Video -> GaplessAsset.Video(item.id, item.url, mimeType = item.mimeType)
-    GaplessAsset.Kind.Image -> GaplessAsset.Image(item.id, item.url)
-    GaplessAsset.Kind.Web -> GaplessAsset.Web(item.id, item.url, refreshIntervalMs = 60_000)
-    null -> return // not something the player shows
-}
-```
+If your content source gives you MIME types, choosing the asset type from one is your mapping, for example
+`video/*` and the HLS, DASH and RTSP types to `Video`, `image/*` to `Image`, and `text/html` to `Web`.
 
 A blank `id` or `uri`, malformed `requestHeaders`, a video `mimeType` that isn't a video type, an
 out-of-range `volume`, a non-positive `durationMs`, `refreshIntervalMs` or `animationLoops`, or an empty
-`javaScriptOrigins` makes `start`, `prepareNext` and `play` throw `IllegalArgumentException`.
+`javaScriptOrigins` makes `prepareNext` and `play` throw `IllegalArgumentException`.
 
 Sound is set per video with `volume`, and a video is muted unless you give it one. There's no separate
 mute flag: `volume = 0f` is mute. A muted video doesn't open an audio decoder or an audio output at all, so
@@ -88,7 +84,7 @@ large as the clip:
 
 ```kotlin
 GaplessPlayer(
-    controller  = manager,
+    controller  = controller,
     videoConfig = GaplessVideoConfig(maxBufferMs = 12_000), // >= the clip length
 )
 ```
@@ -196,9 +192,9 @@ clockController.play(clock)
   it is seamless. `Started` comes once it has been drawn.
 - It fills its `placement` on its `backgroundColor`, clipped to that area. `fit` has no effect; size the
   composable to its space yourself.
-- Two `Content` assets with the same `id`, `revision`, `backgroundColor` and `placement` count as the
-  same whatever their composable, so building one afresh for each `prepareNext` and `play` is fine: a staged
-  one is still cut to. Bump `revision` to count it as new.
+- Two `Content` assets with the same `id`, `backgroundColor` and `placement` count as the same whatever
+  their composable, so building one afresh for each `prepareNext` and `play` is fine: a staged one is still
+  cut to. Give it a new `id` to count it as new.
 - The composable runs in the player's composition, so it sees the app's `CompositionLocal`s, such as its theme.
 - It draws above SurfaceView video, like images and pages, and it rotates with the player.
 
@@ -209,8 +205,8 @@ a player like any other asset. Signage around live TV is the usual use: the inpu
 pages and images in the rest, each part a player of its own.
 
 ```kotlin
-val manager = context.getSystemService(TvInputManager::class.java)
-val hdmi = manager?.tvInputList?.firstOrNull { it.type == TvInputInfo.TYPE_HDMI && it.parentId == null } ?: return
+val tvInputs = context.getSystemService(TvInputManager::class.java)
+val hdmi = tvInputs?.tvInputList?.firstOrNull { it.type == TvInputInfo.TYPE_HDMI && it.parentId == null } ?: return
 
 tvController.play(GaplessAsset.Input("live-tv", inputId = hdmi.id, volume = 1f))
 sideController.play(GaplessAsset.Web("side", "https://example.com/side"))

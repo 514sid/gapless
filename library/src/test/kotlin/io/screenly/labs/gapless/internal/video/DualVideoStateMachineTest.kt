@@ -78,9 +78,9 @@ class DualVideoStateMachineTest {
 
     private fun start(
         config: GaplessVideoConfig = GaplessVideoConfig(),
-        budget: DecoderBudget? = null,
+        budget: DecoderBudget = DecoderBudget(DecoderBudget.UNLIMITED),
         surfaceView: Boolean = false,
-        largeGuard: LargeVideoGuard? = null,
+        largeGuard: LargeVideoGuard = LargeVideoGuard(LargeVideoGuard.UNLIMITED),
     ) {
         engine = DualVideoStateMachine(ApplicationProvider.getApplicationContext(), config, budget, surfaceView, largeGuard) { _, _, headers, _ ->
             FakePlayer().also { it.requestHeaders = headers; fakes += it }.mock
@@ -707,7 +707,7 @@ class DualVideoStateMachineTest {
         assertEquals(1, pb.prepares)
         val stops = pb.stops
 
-        val other = DualVideoStateMachine(ApplicationProvider.getApplicationContext(), GaplessVideoConfig(), null, false, guard) { _, _, headers, _ ->
+        val other = DualVideoStateMachine(ApplicationProvider.getApplicationContext(), GaplessVideoConfig(), DecoderBudget(DecoderBudget.UNLIMITED), false, guard) { _, _, headers, _ ->
             FakePlayer().also { it.requestHeaders = headers; fakes += it }.mock
         }.also { otherEngines += it }
         val x = video("x", size = uhd)

@@ -20,17 +20,17 @@ fun nextShuffled(): Asset {
     return shuffled[index++]
 }
 
-manager.start(nextShuffled().spec)
+controller.play(nextShuffled().spec)
 
 lifecycleScope.launch {
-    manager.events.collect { event ->
+    controller.events.collect { event ->
         if (event is GaplessEvent.Started) {
             val next = nextShuffled()
-            manager.prepareNext(next.spec)
+            controller.prepareNext(next.spec)
             val elapsed = System.currentTimeMillis() - event.timestamp
             launch {
                 delay((durations[event.asset.id] ?: return@launch) - elapsed)
-                manager.play(next.spec)
+                controller.play(next.spec)
             }
         }
     }

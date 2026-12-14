@@ -11,11 +11,6 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import io.screenly.labs.gapless.internal.PlaybackItem
 
-/**
- * Builds the [MediaItem] for a video item. A MIME type, when given, is passed through so adaptive
- * streams (HLS, DASH, SmoothStreaming, RTSP) are routed to the right media source even when the
- * URL has no telling extension.
- */
 /** Whether [item] is an RTSP stream, by its address or its declared type. */
 internal fun isRtsp(item: PlaybackItem.Video): Boolean =
     item.uri.startsWith("rtsp:", ignoreCase = true) || item.uri.startsWith("rtsps:", ignoreCase = true) ||
@@ -27,6 +22,11 @@ internal fun isProgressive(item: PlaybackItem.Video): Boolean =
     !isRtsp(item) &&
         Util.inferContentTypeForUriAndMimeType(Uri.parse(item.uri), item.mimeType?.let(::normalizeMimeType)) == C.CONTENT_TYPE_OTHER
 
+/**
+ * Builds the [MediaItem] for a video item. A MIME type, when given, is passed through so adaptive
+ * streams (HLS, DASH, SmoothStreaming, RTSP) are routed to the right media source even when the
+ * URL has no telling extension.
+ */
 internal fun buildMediaItem(item: PlaybackItem.Video): MediaItem =
     MediaItem.Builder()
         .setMediaId(item.playbackId.toString())

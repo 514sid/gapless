@@ -39,9 +39,9 @@ internal class LargeVideoGuard(maxLarge: Int) {
     @MainThread
     fun hasRoom(holder: Any): Boolean = !limited || holders.count { it !== holder } < maxLarge
 
-    /** Whether a holder other than those in [except] holds a decoder for a large clip. */
+    /** Whether a holder other than [except] holds a decoder for a large clip. */
     @MainThread
-    fun anyHeldBesides(except: Collection<Any>): Boolean = limited && holders.any { h -> except.none { it === h } }
+    fun anyHeldBesides(except: Any): Boolean = limited && holders.any { it !== except }
 
     /** [holder] holds a decoder for a large clip, or no longer does. Others are told of a new one. */
     @MainThread

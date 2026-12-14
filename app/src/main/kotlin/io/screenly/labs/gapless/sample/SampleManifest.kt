@@ -82,13 +82,12 @@ class SampleManifest(
 
     /** The same media with every asset given [fit] and [backgroundColor], where set. */
     fun framed(fit: GaplessFit?, backgroundColor: Int?): SampleManifest = mapAssets { a ->
-        val f = fit ?: a.fit
         val bg = backgroundColor ?: a.backgroundColor
         when (a) {
-            is GaplessAsset.Video -> a.copy(fit = f, backgroundColor = bg)
-            is GaplessAsset.Image -> a.copy(fit = f, backgroundColor = bg)
-            is GaplessAsset.Web -> a.copy(fit = f, backgroundColor = bg)
-            is GaplessAsset.Input -> a.copy(fit = f, backgroundColor = bg)
+            is GaplessAsset.Video -> a.copy(fit = fit ?: a.fit, backgroundColor = bg)
+            is GaplessAsset.Image -> a.copy(fit = fit ?: a.fit, backgroundColor = bg)
+            is GaplessAsset.Web -> a.copy(fit = fit ?: a.fit, backgroundColor = bg)
+            is GaplessAsset.Input -> a.copy(fit = fit ?: a.fit, backgroundColor = bg)
             is GaplessAsset.Content -> a.copy(backgroundColor = bg)
         }
     }
@@ -106,13 +105,12 @@ class SampleManifest(
             require(name.isNotEmpty() && ':' in it) { "Header \"$it\" isn't Name: value" }
             mapOf(name to it.substringAfter(':').trim())
         }.orEmpty()
+        fun moved(uri: String) = if (base != null && uri.startsWith(ASSET_PREFIX)) base + uri.removePrefix(ASSET_PREFIX) else uri
         return mapAssets { a ->
-            val uri = if (base != null && a.uri.startsWith(ASSET_PREFIX)) base + a.uri.removePrefix(ASSET_PREFIX) else a.uri
-            val headers = a.requestHeaders + extra
             when (a) {
-                is GaplessAsset.Video -> a.copy(uri = uri, requestHeaders = headers)
-                is GaplessAsset.Image -> a.copy(uri = uri, requestHeaders = headers)
-                is GaplessAsset.Web -> a.copy(uri = uri, requestHeaders = headers)
+                is GaplessAsset.Video -> a.copy(uri = moved(a.uri), requestHeaders = a.requestHeaders + extra)
+                is GaplessAsset.Image -> a.copy(uri = moved(a.uri), requestHeaders = a.requestHeaders + extra)
+                is GaplessAsset.Web -> a.copy(uri = moved(a.uri), requestHeaders = a.requestHeaders + extra)
                 // An input is on the device, not fetched.
                 is GaplessAsset.Input -> a
                 is GaplessAsset.Content -> a
@@ -139,6 +137,15 @@ class SampleManifest(
         const val PATH = "samples/samples.json"
         private const val ASSET_PREFIX = "file:///android_asset/samples/"
 
+        /** Stream types the samples may use, besides `video/` types. */
+        private val STREAM_TYPES = setOf(
+            "application/x-mpegurl",
+            "application/vnd.apple.mpegurl",
+            "application/dash+xml",
+            "application/vnd.ms-sstr+xml",
+            "application/x-rtsp",
+        )
+
         /** How long an asset given as a bare URL, such as an RTSP stream, plays before the next. */
         const val URL_DURATION_MS = 20_000L
 
@@ -162,25 +169,26 @@ class SampleManifest(
             val fit = a.optString("fit").takeIf { it.isNotEmpty() }?.let(::parseFit) ?: GaplessFit.Contain
             val background = a.optString("background").takeIf { it.isNotEmpty() }
                 ?.let(::parseColor) ?: 0xFF000000.toInt()
-            return when (GaplessAsset.kindOf(mimeType)) {
-                GaplessAsset.Kind.Video -> GaplessAsset.Video(
+            val base = mimeType.substringBefore(';').trim().lowercase()
+            return when {
+                base.startsWith("video/") || base in STREAM_TYPES -> GaplessAsset.Video(
                     id, uri, mimeType = mimeType, width = width, height = height,
                     // Clipped to its slot, so a longer clip ends where the slot does.
                     durationMs = a.getLong("durationMs"),
                     fit = fit, backgroundColor = background,
                 )
-                GaplessAsset.Kind.Image -> GaplessAsset.Image(
+                base.startsWith("image/") -> GaplessAsset.Image(
                     id, uri, animationLoops = a.optInt("animationLoops").takeIf { it > 0 },
                     fit = fit, backgroundColor = background,
                 )
-                GaplessAsset.Kind.Web -> GaplessAsset.Web(
+                base == "text/html" || base == "application/xhtml+xml" -> GaplessAsset.Web(
                     id, uri, viewportWidth = width, viewportHeight = height,
                     javaScript = a.optString("javaScript").takeIf { it.isNotEmpty() },
                     waitForPageReady = a.optBoolean("waitForPageReady"),
                     muted = a.optBoolean("muted"),
                     fit = fit, backgroundColor = background,
                 )
-                null -> throw IllegalArgumentException("Sample \"$id\" has unsupported mimeType \"$mimeType\"")
+                else -> throw IllegalArgumentException("Sample \"$id\" has unsupported mimeType \"$mimeType\"")
             }
         }
 

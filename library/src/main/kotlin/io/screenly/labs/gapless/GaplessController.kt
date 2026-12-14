@@ -4,6 +4,8 @@ import androidx.annotation.MainThread
 import io.screenly.labs.gapless.internal.ContentSize
 import io.screenly.labs.gapless.internal.Framing
 import io.screenly.labs.gapless.internal.PlaybackItem
+import io.screenly.labs.gapless.internal.isVideoMimeType
+import io.screenly.labs.gapless.internal.requireValidHeaders
 import io.screenly.labs.gapless.internal.sameAs
 import io.screenly.labs.gapless.internal.PlayerCommand
 import io.screenly.labs.gapless.internal.VideoTimeline
@@ -31,24 +33,15 @@ import java.util.UUID
  * schedule. The player shows one asset at a time. For several things on screen at once, such as a
  * video with a ticker under it, use one controller and player for each, laid out with Compose.
  *
- * Every public call ([start], [prepareNext], [play], [stop]) is turned into an internal intent and
- * processed by a single coroutine, so the controller's state and the [PlayerCommand]s it emits are
- * always handled in the exact order the calls arrived, even when, for example, a `play` and a
- * `prepareNext` for the following asset are issued back-to-back. Timing (the initial preload window
- * and any wait-for-ready) runs in a cancellable child job tagged with a generation, so a newer
- * intent always supersedes an older, in-flight transition instead of racing it.
+ * Calls take effect in the order they are made, so a [play] followed at once by a [prepareNext]
+ * of the asset after it does what it reads as. They are safe to call from any thread.
  *
- * The public methods are safe to call from any thread. Readiness checks against the player always
- * run on the main thread, whatever dispatcher [scope] uses.
- *
- * @param preloadMs How long [start] buffers the first asset before showing it.
  * @param readyTimeoutMs Upper bound on how long [play] waits for an asset that was not staged with
  * [prepareNext] to become ready. When it runs out the cut happens anyway and
  * [GaplessEvent.PreloadMissed] is emitted.
  */
 public class GaplessController(
     private val scope: CoroutineScope,
-    public val preloadMs: Long = 2_000L,
     public val readyTimeoutMs: Long = 10_000L,
 ) {
     /** The clock start times given to [play] are on. */
@@ -61,10 +54,9 @@ public class GaplessController(
     @ExperimentalGaplessApi
     public constructor(
         scope: CoroutineScope,
-        preloadMs: Long = 2_000L,
         readyTimeoutMs: Long = 10_000L,
         clock: GaplessClock,
-    ) : this(scope, preloadMs, readyTimeoutMs) {
+    ) : this(scope, readyTimeoutMs) {
         this.clock = clock
     }
 
@@ -115,7 +107,6 @@ public class GaplessController(
     }
 
     private sealed interface Intent {
-        data class Start(val asset: GaplessAsset, val cutId: UUID) : Intent
         data class PrepareNext(val asset: GaplessAsset) : Intent
         data class Play(val asset: GaplessAsset, val startAtMs: Long?, val cutId: UUID) : Intent
         data class ReadyToPlay(val asset: GaplessAsset, val item: PlaybackItem, val generation: Long) : Intent
@@ -156,7 +147,7 @@ public class GaplessController(
     private var transitionJob: Job? = null
     private var generation: Long = 0L
 
-    // A start() or an unstaged play() is waiting for its own asset to load in the player's one
+    // An unstaged play() is waiting for its own asset to load in the player's one
     // hidden slot. A prepareNext() that arrives meanwhile is held here until the cut, because
     // staging it now would load it over the asset being waited for.
     private var waitingForOwnLoad = false
@@ -185,21 +176,6 @@ public class GaplessController(
         scope.launch {
             for (intent in intents) handle(intent)
         }
-    }
-
-    /**
-     * Begins playback with [asset]: buffers it for [preloadMs], then shows it. Returns the id of the
-     * cut that shows it, as [play] does.
-     *
-     * @throws IllegalArgumentException if [asset] fails validation (blank id or uri, malformed
-     * requestHeaders, a video mimeType that isn't a video type, volume outside 0..1, non-positive
-     * durationMs, refreshIntervalMs or animationLoops, empty javaScriptOrigins).
-     */
-    public fun start(asset: GaplessAsset): UUID {
-        validateAsset(asset)
-        val cutId = UUID.randomUUID()
-        intents.trySend(Intent.Start(asset, cutId))
-        return cutId
     }
 
     /**
@@ -243,8 +219,8 @@ public class GaplessController(
      * can be called early; stage it ahead with [prepareNext] so the cut is seamless. Every asset is
      * cut at [startAtMs] and reaches the screen a little after it; [GaplessEvent.Started.cutLatencyMs]
      * says how long that took, so an app that wants an image or page to appear on time can ask for
-     * it that much earlier. A video is caught up by its timeline instead. A [start], [play] or
-     * [stop] called meanwhile replaces it, and it is never cut to.
+     * it that much earlier. A video is caught up by its timeline instead. A [play] or [stop]
+     * called meanwhile replaces it, and it is never cut to.
      *
      * @param startAtMs When the asset should be cut to, and for a video when its position should
      * be zero, on the controller's clock (the [GaplessClock] given to the constructor,
@@ -269,26 +245,26 @@ public class GaplessController(
 
     /**
      * Stops playback: the player shows nothing and goes silent, and the current and staged assets are
-     * forgotten. No event is emitted for the assets taken off the screen. [start] resumes.
+     * forgotten. No event is emitted for the assets taken off the screen. [play] resumes.
      */
     public fun stop() {
         intents.trySend(Intent.Stop)
     }
 
     /**
-     * How far into the video on screen playback is now, or null when no video is playing: an image
-     * or page is showing, the clip is still being cut to, or no [GaplessPlayer] shows this
-     * controller. Read it every few seconds and save it to resume a long clip
-     * where it was after a restart, with [GaplessAsset.Video.startPositionMs].
+     * How far into the video in [currentState] playback is now, in milliseconds from the start of
+     * the clip, or null when no video is playing: an image or page is showing, the clip is still
+     * being cut to, or no [GaplessPlayer] shows this controller. Read it every few seconds and save
+     * it with the asset to resume a long clip where it was after a restart, with
+     * [GaplessAsset.Video.startPositionMs].
      *
      * Call it on the main thread, where the players live.
      */
     @MainThread
-    public fun videoPosition(): GaplessVideoPosition? {
+    public fun videoPositionMs(): Long? {
         val (playbackId, positionMs) = positionProvider?.invoke() ?: return null
         val state = currentState.value?.takeIf { it.playbackId == playbackId } ?: return null
-        val asset = state.asset as? GaplessAsset.Video ?: return null
-        return GaplessVideoPosition(asset, playbackId, positionMs)
+        return positionMs.takeIf { state.asset is GaplessAsset.Video }
     }
 
     /**
@@ -357,7 +333,7 @@ public class GaplessController(
 
     private suspend fun handle(intent: Intent) {
         when (intent) {
-            is Intent.Start, is Intent.Play, is Intent.Stop -> {
+            is Intent.Play, is Intent.Stop -> {
                 heldPlay?.cancel()
                 heldPlay = null
                 resumeAsset = null
@@ -368,7 +344,6 @@ public class GaplessController(
             else -> Unit
         }
         when (intent) {
-            is Intent.Start -> handleStart(intent.asset, intent.cutId)
             is Intent.PrepareNext -> stagePrepare(intent.asset, announceReady = true)
             is Intent.Play -> {
                 val wait = intent.startAtMs?.let { it - clock.nowMs() } ?: 0L
@@ -396,7 +371,7 @@ public class GaplessController(
             }
             is Intent.PreloadMissed -> {
                 assetForId(intent.assetId)?.let {
-                    _events.tryEmit(GaplessEvent.PreloadMissed(it, preloadMs, intent.elapsedMs, cutId = itemForId(intent.assetId)?.cutId))
+                    _events.tryEmit(GaplessEvent.PreloadMissed(it, intent.elapsedMs, cutId = itemForId(intent.assetId)?.cutId))
                 }
             }
             is Intent.PreloadError -> handlePreloadError(intent.assetId, intent.message)
@@ -415,30 +390,6 @@ public class GaplessController(
         }
     }
 
-    private fun handleStart(asset: GaplessAsset, cutId: UUID) {
-        stopReadyWatch()
-        generation++
-        transitionJob?.cancel()
-        waitingForOwnLoad = true
-        heldPrepare = null
-
-        val item = toPlaybackItem(asset).also { it.preparedAt = System.currentTimeMillis(); it.cutId = cutId }
-        preparedAsset = asset
-        preparedItem = item
-        // Seed "current" so a PreloadError for the first asset is reported against it.
-        currentAsset = asset
-        currentItem = item
-
-        sendCommand(PlayerCommand.Prepare(item))
-        _events.tryEmit(GaplessEvent.Preloading(asset))
-
-        val gen = generation
-        transitionJob = scope.launch {
-            delay(preloadMs)
-            if (isActive) intents.trySend(Intent.ReadyToPlay(asset, item, gen)) // no-op once closed
-        }
-    }
-
     /** [announceReady]: staged by [prepareNext], so [GaplessEvent.Ready] follows once it can be shown. */
     private fun stagePrepare(asset: GaplessAsset, announceReady: Boolean = false) {
         if (waitingForOwnLoad) {
@@ -451,7 +402,6 @@ public class GaplessController(
         preparedItem = item
 
         sendCommand(PlayerCommand.Prepare(item))
-        _events.tryEmit(GaplessEvent.Preloading(asset))
         if (announceReady) watchReady(asset, item)
     }
 
@@ -515,7 +465,6 @@ public class GaplessController(
         preparedItem = item
         waitingForOwnLoad = true
         sendCommand(PlayerCommand.Prepare(item))
-        _events.tryEmit(GaplessEvent.Preloading(asset))
 
         val gen = generation
         transitionJob = scope.launch {
@@ -545,7 +494,6 @@ public class GaplessController(
 
         if (preparedAsset?.id != assetId) return
         stopReadyWatch()
-        val failedItem = preparedItem
         // Drop the staged item so a later play() of this asset loads it again instead of cutting
         // to a slot that failed.
         preparedAsset = null
@@ -555,11 +503,6 @@ public class GaplessController(
             generation++
             transitionJob?.cancel()
             transitionJob = null
-        }
-        // start() seeds "current" with the first asset, which never made it on screen.
-        if (currentItem === failedItem) {
-            currentAsset = null
-            currentItem = null
         }
         // The wait is over, so the hidden slot is free for what was held.
         waitingForOwnLoad = false
@@ -747,21 +690,16 @@ public class GaplessController(
 
     private fun validateAsset(asset: GaplessAsset) {
         val id = asset.id
-        require(id.isNotBlank()) { "Asset with uri \"${asset.uri}\" has a blank id" }
-        require(asset.uri.isNotBlank()) { "Asset \"$id\" has a blank uri" }
-        for ((name, value) in asset.requestHeaders) {
-            // A line break would let a value add headers or a body of its own to the request.
-            require(name.isNotBlank() && name.none { it.isWhitespace() || it == ':' }) {
-                "Asset \"$id\" has an invalid request header name \"$name\""
-            }
-            require(value.none { it == '\r' || it == '\n' }) {
-                "Asset \"$id\" request header \"$name\" has a line break in its value"
-            }
+        require(id.isNotBlank()) { "Asset of type ${asset::class.simpleName} has a blank id" }
+        fun requireAddress(uri: String, headers: Map<String, String>) {
+            require(uri.isNotBlank()) { "Asset \"$id\" has a blank uri" }
+            requireValidHeaders("Asset \"$id\"", headers)
         }
         when (asset) {
             is GaplessAsset.Video -> {
+                requireAddress(asset.uri, asset.requestHeaders)
                 asset.mimeType?.let { mimeType ->
-                    require(GaplessAsset.kindOf(mimeType) == GaplessAsset.Kind.Video) {
+                    require(isVideoMimeType(mimeType)) {
                         "Video \"$id\" has mimeType \"$mimeType\", which isn't a video or stream type"
                     }
                 }
@@ -769,13 +707,16 @@ public class GaplessController(
                 asset.durationMs?.let { require(it > 0) { "Video \"$id\" durationMs must be positive" } }
             }
             is GaplessAsset.Image -> {
+                requireAddress(asset.uri, asset.requestHeaders)
                 asset.animationLoops?.let { require(it > 0) { "Image \"$id\" animationLoops must be positive" } }
             }
             is GaplessAsset.Content -> Unit
             is GaplessAsset.Input -> {
+                require(asset.inputId.isNotBlank()) { "Input \"$id\" has a blank inputId" }
                 require(asset.volume in 0f..1f) { "Input \"$id\" volume ${asset.volume} is outside 0.0..1.0" }
             }
             is GaplessAsset.Web -> {
+                requireAddress(asset.uri, asset.requestHeaders)
                 asset.refreshIntervalMs?.let { require(it > 0) { "Web page \"$id\" refreshIntervalMs must be positive" } }
                 asset.javaScriptOrigins?.let { origins ->
                     require(origins.isNotEmpty() && origins.none { it.isBlank() }) {
@@ -787,7 +728,14 @@ public class GaplessController(
     }
 
     private fun toPlaybackItem(asset: GaplessAsset): PlaybackItem {
-        val framing = Framing(asset.fit, asset.backgroundColor, asset.placement)
+        val fit = when (asset) {
+            is GaplessAsset.Video -> asset.fit
+            is GaplessAsset.Image -> asset.fit
+            is GaplessAsset.Web -> asset.fit
+            is GaplessAsset.Input -> asset.fit
+            is GaplessAsset.Content -> GaplessFit.Contain
+        }
+        val framing = Framing(fit, asset.backgroundColor, asset.placement)
         val item = when (asset) {
             is GaplessAsset.Video -> PlaybackItem.Video(
                 uri = asset.uri,

@@ -15,7 +15,6 @@ import androidx.compose.ui.layout.layout
 @Composable
 internal fun RotatedContainer(
     rotation: Int,
-    modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
     Box(
@@ -41,7 +40,7 @@ internal fun RotatedContainer(
             }
     ) {
         Box(
-            modifier = modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
         ) {
             content()

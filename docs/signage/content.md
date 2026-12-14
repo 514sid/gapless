@@ -73,7 +73,7 @@ Transcode at upload, in your content pipeline, rather than hoping users export a
 
 - Text and data the app already has, such as a clock, a queue, prices or a menu, are cheaper as a `GaplessAsset.Content` composable than as a page: no WebView or page load, which matters most on sticks with 1 to 2 GB of memory.
 - Use a page instead when the content comes from a CMS as HTML, or needs to change without an app update.
-- A `Content` asset replayed in a layout with the same `id`, `revision`, placement and background stays on screen, even if its composable was built afresh. Bump `revision` to swap in a new composable. See [App content](../reference/assets.md#app-content).
+- A staged `Content` asset is cut to by a `play` with the same `id`, placement and background, even if its composable was built afresh. Give it a new `id` to swap in a new composable. See [App content](../reference/assets.md#app-content).
 
 ## TV inputs
 

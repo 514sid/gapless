@@ -88,12 +88,13 @@ start from it next time:
 lifecycleScope.launch {
     while (true) {
         delay(2_000)
-        manager.videoPosition()?.let { prefs.save(it.asset.id, it.positionMs) }
+        val asset = controller.currentState.value?.asset ?: continue
+        controller.videoPositionMs()?.let { prefs.save(asset.id, it) }
     }
 }
 
 // After the restart:
-manager.start(clip.copy(startPositionMs = prefs.positionFor(clip.id)))
+controller.play(clip.copy(startPositionMs = prefs.positionFor(clip.id)))
 ```
 
 A clip that should instead be wherever the time of day puts it, skipping the time the screen was down,

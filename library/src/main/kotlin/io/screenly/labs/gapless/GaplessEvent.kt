@@ -3,12 +3,14 @@ package io.screenly.labs.gapless
 import java.util.UUID
 
 public sealed class GaplessEvent {
+    /** The asset the event is about. */
+    public abstract val asset: GaplessAsset
     public abstract val timestamp: Long
 
     /*
-     * cutId: the events a cut causes carry the id that GaplessController.play (or start) returned
-     * for it, so an app can tell which call they answer. It is null for events no call of the app's caused, such as a player brought
-     * back after its activity was recreated.
+     * cutId: the events a cut causes carry the id that GaplessController.play returned for it, so
+     * an app can tell which call they answer. It is null for events no call of the app's caused,
+     * such as a player brought back after its activity was recreated.
      */
 
     /**
@@ -21,8 +23,7 @@ public sealed class GaplessEvent {
      * Time a slot from [timestamp], not from when the event arrives or when [GaplessController.play]
      * was called, so a slow start doesn't cut the end off the clip.
      *
-     * [cutId] is what the [GaplessController.play] or [GaplessController.start] that cut to the
-     * asset returned.
+     * [cutId] is what the [GaplessController.play] that cut to the asset returned.
      *
      * [cutLatencyMs] is how long the cut took to reach the screen: from when the library made it,
      * once the asset could be shown, to [timestamp]. It is null when the player never confirmed the
@@ -30,7 +31,7 @@ public sealed class GaplessEvent {
      * ask for an image or page that much earlier, so it appears on time.
      */
     public data class Started(
-        val asset: GaplessAsset,
+        override val asset: GaplessAsset,
         val playbackId: UUID,
         override val timestamp: Long = System.currentTimeMillis(),
         val cutId: UUID? = null,
@@ -42,7 +43,7 @@ public sealed class GaplessEvent {
      * asset cut away from before it was ever shown gets neither event. [cutId] is the cut that
      * replaced it, the same as on that [Started].
      */
-    public data class Ended(val asset: GaplessAsset, val playbackId: UUID, override val timestamp: Long = System.currentTimeMillis(), val cutId: UUID? = null) : GaplessEvent()
+    public data class Ended(override val asset: GaplessAsset, val playbackId: UUID, override val timestamp: Long = System.currentTimeMillis(), val cutId: UUID? = null) : GaplessEvent()
 
     /**
      * A video played to its end: a clip reached its last frame, or a stream finished (video on
@@ -56,7 +57,7 @@ public sealed class GaplessEvent {
      * animations left to loop, and web pages, which have no end, or for anything cut away from
      * before its end.
      */
-    public data class Completed(val asset: GaplessAsset, val playbackId: UUID, override val timestamp: Long = System.currentTimeMillis()) : GaplessEvent()
+    public data class Completed(override val asset: GaplessAsset, val playbackId: UUID, override val timestamp: Long = System.currentTimeMillis()) : GaplessEvent()
     /**
      * The asset on screen failed and the player gave up on it. Transient video failures (network,
      * decoder, audio output, stalls) are retried inside the player first, so this means retries ran
@@ -64,7 +65,7 @@ public sealed class GaplessEvent {
      * The controller no longer has a current asset: call [GaplessController.play] with the next one.
      * [cutId] is the cut that put the asset on screen.
      */
-    public data class PlaybackError(val asset: GaplessAsset, val playbackId: UUID, val message: String, override val timestamp: Long = System.currentTimeMillis(), val cutId: UUID? = null) : GaplessEvent()
+    public data class PlaybackError(override val asset: GaplessAsset, val playbackId: UUID, val message: String, override val timestamp: Long = System.currentTimeMillis(), val cutId: UUID? = null) : GaplessEvent()
 
     /**
      * An asset staged with [GaplessController.prepareNext] can now be shown: a [GaplessController.play]
@@ -72,24 +73,22 @@ public sealed class GaplessEvent {
      * Emitted once per staging, and not at all for an asset cut to or replaced before it was ready,
      * or one that fails to load ([PreloadError] instead).
      *
-     * With a list, each asset reports its own, and one already on screen that the list's
-     * [GaplessController.play] would keep is ready at once. A TV input can't be staged, so it is
-     * ready at once too and tuned at its cut. With hard cuts a staged video is also ready at once:
-     * its decoder opens only at the cut, so the cut doesn't wait for it, but it holds the last frame
-     * while that decoder opens.
+     * A TV input can't be staged, so it is ready at once and tuned at its cut. A video that will get
+     * a hard cut is also ready at once: its decoder opens only at the cut, so the cut doesn't wait
+     * for it, but the last frame holds while that decoder opens.
      *
      * Use it to decide when to cut: as soon as the next screen is ready, at its scheduled time
      * whatever happens, or at its time but waiting up to a limit for it.
      */
-    public data class Ready(val asset: GaplessAsset, val elapsedMs: Long, override val timestamp: Long = System.currentTimeMillis()) : GaplessEvent()
-    public data class Preloading(val asset: GaplessAsset, override val timestamp: Long = System.currentTimeMillis()) : GaplessEvent()
+    public data class Ready(override val asset: GaplessAsset, val elapsedMs: Long, override val timestamp: Long = System.currentTimeMillis()) : GaplessEvent()
 
     /**
-     * The asset started playing before its preload completed.
-     * The transition fired on schedule to preserve sync, but content may not have been fully ready.
-     * Consider increasing [GaplessController.preloadMs] if this fires frequently.
+     * The asset was cut to before it was ready, so it may show blank or half-loaded at first. This
+     * happens when [GaplessController.play] is called for a staged asset before its [Ready], or when
+     * an unstaged asset doesn't become ready within [GaplessController.readyTimeoutMs]. [elapsedMs]
+     * is how long it had been loading. Stage assets earlier, or wait for [Ready], if this is frequent.
      */
-    public data class PreloadMissed(val asset: GaplessAsset, val preloadMs: Long, val elapsedMs: Long, override val timestamp: Long = System.currentTimeMillis(), val cutId: UUID? = null) : GaplessEvent()
+    public data class PreloadMissed(override val asset: GaplessAsset, val elapsedMs: Long, override val timestamp: Long = System.currentTimeMillis(), val cutId: UUID? = null) : GaplessEvent()
 
     /**
      * A video needed a decoder when every one allowed by [GaplessDecoders.maxVideoDecoders]
@@ -102,7 +101,7 @@ public sealed class GaplessEvent {
      * Not emitted for a next clip that finds no spare decoder; that clip only gets a hard cut.
      */
     public data class DecoderLimitReached(
-        val asset: GaplessAsset,
+        override val asset: GaplessAsset,
         val playbackId: UUID,
         val maxVideoDecoders: Int,
         override val timestamp: Long = System.currentTimeMillis(),
@@ -126,7 +125,7 @@ public sealed class GaplessEvent {
      * the app lowers [GaplessDecoders.maxVideoDecoders].
      */
     public data class Recovered(
-        val asset: GaplessAsset,
+        override val asset: GaplessAsset,
         val playbackId: UUID,
         val cause: Cause,
         val attempt: Int,
@@ -155,5 +154,5 @@ public sealed class GaplessEvent {
      * the previous asset stays on screen and no [Started] follows, so move on to another asset.
      * [cutId] is that waiting cut's, or null when the asset was only staged.
      */
-    public data class PreloadError(val asset: GaplessAsset, val message: String, override val timestamp: Long = System.currentTimeMillis(), val cutId: UUID? = null) : GaplessEvent()
+    public data class PreloadError(override val asset: GaplessAsset, val message: String, override val timestamp: Long = System.currentTimeMillis(), val cutId: UUID? = null) : GaplessEvent()
 }

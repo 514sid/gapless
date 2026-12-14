@@ -5,7 +5,7 @@ package io.screenly.labs.gapless
  * [y] are its top left corner and [width] and [height] its size. The default fills the player.
  *
  * `GaplessPlacement(x = 0f, y = 0.8f, width = 1f, height = 0.2f)` is a strip across the bottom
- * fifth. The asset's [GaplessAsset.fit] and [GaplessAsset.backgroundColor] apply inside this area,
+ * fifth. The asset's fit and [GaplessAsset.backgroundColor] apply inside this area,
  * and nothing is drawn outside it, so whatever is behind the player shows through there.
  *
  * Positions are as the viewer sees them: with a [GaplessRotation] the placement turns with the

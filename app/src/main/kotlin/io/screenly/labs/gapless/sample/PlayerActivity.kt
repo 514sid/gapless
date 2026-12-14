@@ -155,7 +155,7 @@ class PlayerActivity : ComponentActivity() {
         val first = resolvePlaylist(manifest, EXTRA_IDS, EXTRA_PLAYLIST, DEFAULT_PLAYLIST, volume, allowUhd)
         // Layouts instead of playlists: whole screens of assets, the two players changing together.
         val layoutMode = intent.getBooleanExtra(EXTRA_LAYOUTS, false)
-        val controllers = List(if (layoutMode) 2 else players) { GaplessController(scope = lifecycleScope, preloadMs = 3_000) }
+        val controllers = List(if (layoutMode) 2 else players) { GaplessController(scope = lifecycleScope) }
         val runners = if (layoutMode) emptyList() else buildList {
             if (players == 1) {
                 // Cuts at points through each clip, as a button would, instead of at its end.

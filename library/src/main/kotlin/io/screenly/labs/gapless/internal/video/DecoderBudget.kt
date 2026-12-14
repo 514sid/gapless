@@ -53,8 +53,9 @@ internal class DecoderBudget(maxVideoDecoders: Int) {
     /**
      * Asks for a decoder. For a clip that is [playing], or about to with nothing else on screen in
      * its player, this succeeds, taking a staged clip's decoder if none is spare; when every
-     * decoder is held by a clip on screen it returns null. For a staged clip it returns null when none is spare. [onRevoke] is called if the decoder is taken
-     * back while the clip is still staged; the lease is already released by then.
+     * decoder is held by a clip on screen it returns null. For a staged clip it returns null when
+     * none is spare. [onRevoke] is called if the decoder is taken back while the clip is still
+     * staged; the lease is already released by then.
      */
     @MainThread
     fun acquire(playing: Boolean, onRevoke: () -> Unit): Lease? {

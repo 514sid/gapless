@@ -5,7 +5,7 @@ The Compose entry point. Pair it with a `GaplessController`.
 ```kotlin
 GaplessPlayer(
     modifier     = Modifier.fillMaxSize(),
-    controller   = manager,
+    controller   = controller,
     rotation     = GaplessRotation.Deg90,
     videoConfig  = GaplessVideoConfig(         // optional; shown with non-default values
         enableDecoderFallback               = true,

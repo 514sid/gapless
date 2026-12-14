@@ -1,6 +1,5 @@
 package io.screenly.labs.gapless.internal
 
-import io.screenly.labs.gapless.GaplessPlacement
 import java.util.UUID
 
 internal sealed class PlaybackItem {

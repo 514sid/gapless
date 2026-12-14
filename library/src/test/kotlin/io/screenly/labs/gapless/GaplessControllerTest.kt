@@ -45,7 +45,7 @@ class GaplessControllerTest {
         val autoShow: Boolean = true,
         clock: GaplessClock = GaplessClock.Wall,
     ) {
-        val controller = GaplessController(scope.backgroundScope, preloadMs, readyTimeoutMs, clock)
+        val controller = GaplessController(scope.backgroundScope, readyTimeoutMs, clock)
         val commands = mutableListOf<PlayerCommand>()
         val events = mutableListOf<GaplessEvent>()
         val ready = mutableSetOf<UUID>()
@@ -85,7 +85,7 @@ class GaplessControllerTest {
     private fun TestScope.started(asset: GaplessAsset): Harness =
         Harness(this).also {
             runCurrent()
-            it.controller.start(asset)
+            it.controller.play(asset)
             settle()
         }
 
@@ -93,7 +93,7 @@ class GaplessControllerTest {
 
     /** A controller nothing is attached to: no readiness provider and nobody reading its commands. */
     private fun TestScope.detached(): Pair<GaplessController, MutableList<GaplessEvent>> {
-        val controller = GaplessController(backgroundScope, preloadMs, readyTimeoutMs)
+        val controller = GaplessController(backgroundScope, readyTimeoutMs)
         val events = mutableListOf<GaplessEvent>()
         backgroundScope.launch { controller.events.collect { events += it } }
         return controller to events
@@ -111,7 +111,7 @@ class GaplessControllerTest {
     @Test
     fun `a start before the player is composed waits for it`() = runTest {
         val (controller, events) = detached()
-        controller.start(video("a"))
+        controller.play(video("a"))
         settle()
 
         val commands = backlog(controller)
@@ -122,7 +122,7 @@ class GaplessControllerTest {
     @Test
     fun `a schedule that runs on with no player leaves only its latest commands`() = runTest {
         val (controller, events) = detached()
-        controller.start(video("a"))
+        controller.play(video("a"))
         settle()
         for (id in listOf("b", "c", "d", "e")) {
             controller.prepareNext(video(id))
@@ -140,7 +140,7 @@ class GaplessControllerTest {
     @Test
     fun `a stop with no player clears what was waiting for one`() = runTest {
         val (controller, _) = detached()
-        controller.start(video("a"))
+        controller.play(video("a"))
         settle()
         controller.stop()
         runCurrent()
@@ -151,7 +151,7 @@ class GaplessControllerTest {
     @Test
     fun `an asset played before the player was composed starts once the player shows it`() = runTest {
         val (controller, events) = detached()
-        controller.start(video("a"))
+        controller.play(video("a"))
         settle()
         assertTrue(events.none { it is GaplessEvent.Started })
 
@@ -172,35 +172,36 @@ class GaplessControllerTest {
     // start()
 
     @Test
-    fun `start prepares the asset and shows it after preloadMs`() = runTest {
+    fun `the first play cuts once the asset is ready`() = runTest {
         val h = Harness(this)
         runCurrent()
         val a = video("a")
 
-        h.controller.start(a)
+        h.controller.play(a)
         runCurrent()
         assertEquals(1, h.prepares.size)
         assertEquals("a", h.lastPrepared().assetId)
         assertNull(h.current)
 
-        advanceTimeBy(preloadMs - 1)
+        advanceTimeBy(1_000)
         runCurrent()
         assertNull(h.current)
 
-        advanceTimeBy(2)
+        h.ready += h.lastPrepared().playbackId
+        advanceTimeBy(100)
         runCurrent()
         assertEquals(a, h.current)
         assertSame(h.prepares.single(), h.plays.single())
         assertEquals(listOf("a"), h.eventsOf<GaplessEvent.Started>().map { it.asset.id })
         assertTrue(h.eventsOf<GaplessEvent.Ended>().isEmpty())
+        assertTrue(h.eventsOf<GaplessEvent.PreloadMissed>().isEmpty())
     }
 
     @Test
-    fun `stop tells the player to stop, and a start afterwards plays again`() = runTest {
+    fun `stop tells the player to stop, and a play afterwards plays again`() = runTest {
         val h = Harness(this)
-        h.controller.start(video("a"))
-        advanceTimeBy(preloadMs + 1)
-        runCurrent()
+        h.controller.play(video("a"))
+        settle()
         assertEquals(1, h.plays.size)
 
         h.controller.stop()
@@ -208,9 +209,8 @@ class GaplessControllerTest {
         assertEquals(PlayerCommand.Stop, h.commands.last())
         assertNull(h.current)
 
-        h.controller.start(video("b"))
-        advanceTimeBy(preloadMs + 1)
-        runCurrent()
+        h.controller.play(video("b"))
+        settle()
         assertEquals("b", h.current?.id)
         assertTrue(h.commands.last() is PlayerCommand.Play)
     }
@@ -219,7 +219,7 @@ class GaplessControllerTest {
     fun `stop before the preload window ends shows nothing`() = runTest {
         val h = Harness(this)
         runCurrent()
-        h.controller.start(video("a"))
+        h.controller.play(video("a"))
         runCurrent()
 
         h.controller.stop()
@@ -233,7 +233,7 @@ class GaplessControllerTest {
     fun `a failed start leaves nothing on screen`() = runTest {
         val h = Harness(this)
         runCurrent()
-        h.controller.start(video("a"))
+        h.controller.play(video("a"))
         runCurrent()
 
         h.controller.onPreloadError("a", "boom")
@@ -315,15 +315,14 @@ class GaplessControllerTest {
     }
 
     @Test
-    fun `prepareNext during start's preload window is held until the first asset shows`() = runTest {
+    fun `prepareNext while the first asset loads is held until it shows`() = runTest {
         val h = Harness(this)
-        h.controller.start(video("a"))
+        h.controller.play(video("a"))
         h.controller.prepareNext(video("b"))
         runCurrent()
         assertEquals(listOf("a"), h.prepares.map { it.assetId })
 
-        advanceTimeBy(preloadMs + 1)
-        runCurrent()
+        settle()
         assertEquals("a", h.current?.id)
         assertEquals(listOf("a", "b"), h.prepares.map { it.assetId })
     }
@@ -441,9 +440,8 @@ class GaplessControllerTest {
     /** Plays [first], reported shown, then plays [second] without reporting it. */
     private fun TestScope.cutToUnshown(h: Harness, first: GaplessAsset, second: GaplessAsset) {
         runCurrent()
-        h.controller.start(first)
-        advanceTimeBy(preloadMs + 1)
-        runCurrent()
+        h.controller.play(first)
+        settle()
         h.controller.onShown(h.plays.last().playbackId, null)
         runCurrent()
         h.controller.prepareNext(second)
@@ -621,7 +619,7 @@ class GaplessControllerTest {
         val h = started(video("a"))
 
         h.controller.onPlayerDetached()
-        h.controller.start(video("c"))
+        h.controller.play(video("c"))
         h.controller.onPlayerAttached()
         settle()
 
@@ -634,11 +632,11 @@ class GaplessControllerTest {
     fun `close during a transition does not throw and ignores later calls`() = runTest {
         val h = Harness(this)
         runCurrent()
-        h.controller.start(video("a"))
+        h.controller.play(video("a"))
         runCurrent()
 
         h.controller.close()
-        h.controller.start(video("b"))
+        h.controller.play(video("b"))
         settle()
 
         assertNull(h.current)
@@ -723,7 +721,7 @@ class GaplessControllerTest {
         val clock = GaplessClock { 42L }
         val h = Harness(this, clock = clock)
         runCurrent()
-        h.controller.start(video("a"))
+        h.controller.play(video("a"))
         settle()
         h.controller.prepareNext(video("b"))
         runCurrent()
@@ -741,7 +739,7 @@ class GaplessControllerTest {
     fun `a video played with a start time still ahead is cut to only once it's due`() = runTest {
         val h = Harness(this, clock = GaplessClock { testScheduler.currentTime })
         runCurrent()
-        h.controller.start(video("a"))
+        h.controller.play(video("a"))
         settle()
         h.controller.prepareNext(video("b"))
         runCurrent()
@@ -763,7 +761,7 @@ class GaplessControllerTest {
     fun `an image played with a start time still ahead is cut to only once it's due`() = runTest {
         val h = Harness(this, clock = GaplessClock { testScheduler.currentTime })
         runCurrent()
-        h.controller.start(video("a"))
+        h.controller.play(video("a"))
         settle()
         val image = GaplessAsset.Image("i", "photo.jpg")
         h.controller.prepareNext(image)
@@ -801,7 +799,7 @@ class GaplessControllerTest {
     fun `a timed image is cut at its start time, however long earlier cuts took to show`() = runTest {
         val h = Harness(this, autoShow = false, clock = GaplessClock { testScheduler.currentTime })
         runCurrent()
-        h.controller.start(video("a"))
+        h.controller.play(video("a"))
         settle()
 
         val image = GaplessAsset.Image("i", "photo.jpg")
@@ -821,7 +819,7 @@ class GaplessControllerTest {
     fun `Started says how long the cut took to reach the screen`() = runTest {
         val h = Harness(this, autoShow = false)
         runCurrent()
-        h.controller.start(video("a"))
+        h.controller.play(video("a"))
         settle()
         val image = GaplessAsset.Image("i", "photo.jpg")
         h.controller.prepareNext(image)
@@ -840,7 +838,7 @@ class GaplessControllerTest {
     fun `a Started the player never confirmed has no cut latency`() = runTest {
         val h = Harness(this, autoShow = false)
         runCurrent()
-        h.controller.start(video("a"))
+        h.controller.play(video("a"))
         settle()
         h.controller.prepareNext(GaplessAsset.Image("i", "photo.jpg"))
         runCurrent()
@@ -870,7 +868,7 @@ class GaplessControllerTest {
     fun `a video's timeline decides its position over a start position`() = runTest {
         val h = Harness(this, clock = GaplessClock { 50_000L })
         runCurrent()
-        h.controller.start(video("a"))
+        h.controller.play(video("a"))
         settle()
 
         h.controller.prepareNext(timed("b", startAtMs = 40_000L).copy(startPositionMs = 1_000L))
@@ -881,24 +879,21 @@ class GaplessControllerTest {
 
 
     @Test
-    fun `the position read is the video on screen's, with its asset`() = runTest {
-        val a = video("a")
-        val h = started(a)
+    fun `the position read is the video on screen's`() = runTest {
+        val h = started(video("a"))
         val id = h.controller.currentState.value!!.playbackId
         h.controller.positionProvider = { id to 12_345L }
 
-        val position = h.controller.videoPosition()
-
-        assertEquals(GaplessVideoPosition(a, id, 12_345L), position)
+        assertEquals(12_345L, h.controller.videoPositionMs())
     }
 
     @Test
     fun `no position is read for a playback that isn't the one on screen, or without players`() = runTest {
         val h = started(video("a"))
-        assertNull(h.controller.videoPosition())
+        assertNull(h.controller.videoPositionMs())
 
         h.controller.positionProvider = { UUID.randomUUID() to 1_000L }
-        assertNull(h.controller.videoPosition())
+        assertNull(h.controller.videoPositionMs())
     }
 
     @Test
@@ -907,8 +902,9 @@ class GaplessControllerTest {
         runCurrent()
         h.controller.positionProvider = { h.plays.lastOrNull()?.let { it.playbackId to 7_000L } }
 
-        h.controller.start(video("a"))
-        settle()
+        h.controller.play(video("a"))
+        settle() // the unready asset is cut to
+        settle() // and Started comes without a frame
 
         val started = h.eventsOf<GaplessEvent.Started>().single()
         val zeroAgo = System.currentTimeMillis() - started.timestamp
@@ -920,8 +916,9 @@ class GaplessControllerTest {
         val h = Harness(this, autoShow = false)
         runCurrent()
 
-        h.controller.start(video("a").copy(startPositionMs = 20_000L))
-        settle()
+        h.controller.play(video("a").copy(startPositionMs = 20_000L))
+        settle() // the unready asset is cut to
+        settle() // and Started comes without a frame
 
         val started = h.eventsOf<GaplessEvent.Started>().single()
         val zeroAgo = System.currentTimeMillis() - started.timestamp
@@ -938,7 +935,7 @@ class GaplessControllerTest {
         val clock = GaplessClock { 50_000L }
         val h = Harness(this, clock = clock)
         runCurrent()
-        h.controller.start(video("a"))
+        h.controller.play(video("a"))
         settle()
 
         h.controller.play(timed("b", startAtMs = 49_000L))
@@ -954,7 +951,7 @@ class GaplessControllerTest {
     fun `a start time given to play doesn't replace a video's own timeline`() = runTest {
         val h = Harness(this, clock = GaplessClock { 50_000L })
         runCurrent()
-        h.controller.start(video("a"))
+        h.controller.play(video("a"))
         settle()
 
         h.controller.play(timed("b", startAtMs = 49_000L), startAtMs = 10_000L)
@@ -967,7 +964,7 @@ class GaplessControllerTest {
     fun `a video joining its timeline late is prepared mid-clip`() = runTest {
         val h = Harness(this, clock = GaplessClock { 50_000L })
         runCurrent()
-        h.controller.start(video("a"))
+        h.controller.play(video("a"))
         settle()
 
         h.controller.prepareNext(timed("b", startAtMs = 40_000L))
@@ -980,7 +977,7 @@ class GaplessControllerTest {
     fun `a looping video joining late is prepared at its place in the loop`() = runTest {
         val h = Harness(this, clock = GaplessClock { 50_000L })
         runCurrent()
-        h.controller.start(video("a"))
+        h.controller.play(video("a"))
         settle()
 
         h.controller.prepareNext(timed("b", startAtMs = 20_000L, loop = true, durationMs = 8_000L))
@@ -994,7 +991,7 @@ class GaplessControllerTest {
     fun `a video whose timeline starts ahead is prepared at its beginning`() = runTest {
         val h = Harness(this, clock = GaplessClock { 50_000L })
         runCurrent()
-        h.controller.start(video("a"))
+        h.controller.play(video("a"))
         settle()
 
         h.controller.prepareNext(timed("b", startAtMs = 60_000L))
@@ -1008,7 +1005,7 @@ class GaplessControllerTest {
     fun `a play called while another waits for its start time replaces it`() = runTest {
         val h = Harness(this, clock = GaplessClock { testScheduler.currentTime })
         runCurrent()
-        h.controller.start(video("a"))
+        h.controller.play(video("a"))
         settle()
         h.controller.prepareNext(video("b"))
         runCurrent()
@@ -1050,7 +1047,7 @@ class GaplessControllerTest {
     fun `web assets keep their refresh interval`() = runTest {
         val h = Harness(this)
         runCurrent()
-        h.controller.start(GaplessAsset.Web("w", "https://example.com", refreshIntervalMs = 30_000))
+        h.controller.play(GaplessAsset.Web("w", "https://example.com", refreshIntervalMs = 30_000))
         runCurrent()
 
         val item = h.lastPrepared() as PlaybackItem.Web
@@ -1233,7 +1230,7 @@ class GaplessControllerTest {
 
         val played = h.plays.last() as PlaybackItem.Video
         assertTrue(played.playbackId != staged.playbackId, "the staged copy of the old file isn't cut to")
-        assertEquals("file:///other.mp4", h.current?.uri)
+        assertEquals("file:///other.mp4", (h.current as GaplessAsset.Video?)?.uri)
     }
 
     @Test
@@ -1290,7 +1287,7 @@ class GaplessControllerTest {
         val h = Harness(this)
         runCurrent()
 
-        val cut = h.controller.start(video("a"))
+        val cut = h.controller.play(video("a"))
         settle()
 
         assertEquals(cut, h.eventsOf<GaplessEvent.Started>().single().cutId)

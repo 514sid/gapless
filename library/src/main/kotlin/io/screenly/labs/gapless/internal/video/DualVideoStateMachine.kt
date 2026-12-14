@@ -69,12 +69,12 @@ import kotlin.math.abs
 internal class DualVideoStateMachine(
     private val context: Context,
     private var config: GaplessVideoConfig = GaplessVideoConfig(),
-    /** The decoders this engine shares with other players; null to use its own two. */
-    decoderBudget: DecoderBudget? = null,
+    /** The decoders this engine shares with other players. The default counts nothing. */
+    decoderBudget: DecoderBudget = DecoderBudget(DecoderBudget.UNLIMITED),
     /** Draw on SurfaceViews, not TextureViews. See [GaplessVideoConfig.surfaceView]. */
     surfaceView: Boolean = false,
-    /** Limits decoders for clips above 1080p across the players sharing it; null for no limit. */
-    private val largeGuard: LargeVideoGuard? = null,
+    /** Limits decoders for clips above 1080p across the players sharing it. The default doesn't. */
+    private val largeGuard: LargeVideoGuard = LargeVideoGuard(LargeVideoGuard.UNLIMITED),
     /** Where to report frames, cuts and decoders, for measuring playback; null for nowhere. */
     private val diagnostics: VideoProbe? = null,
     /**
@@ -113,9 +113,8 @@ internal class DualVideoStateMachine(
     /** Per slot: the request headers of the clip loaded there. Read on the loading threads. */
     private val requestHeaders = AtomicReferenceArray(arrayOf<Map<String, String>>(emptyMap(), emptyMap()))
 
-    // Written on the main thread, read by the controller's readiness check.
-    @Volatile private var readyA = false
-    @Volatile private var readyB = false
+    /** Per slot: whether its clip can be shown now. */
+    private val ready = BooleanArray(2)
 
     /** During a hard cut, the slot to show once it draws its first frame; -1 otherwise. */
     private var pendingFlip = -1
@@ -235,7 +234,7 @@ internal class DualVideoStateMachine(
 
     init {
         players.forEachIndexed { slot, p -> surfaces.onPlayerBuilt(slot, p) }
-        largeGuard?.addListener(onLargeTaken)
+        largeGuard.addListener(onLargeTaken)
         // On TextureViews the frames drawn can be read from the view on screen.
         if (diagnostics != null && !surfaces.shared) {
             textureWatch = diagnostics.watchTextures { surfaces.views[surfaces.shownOn(renderState.activeSlot)] as? TextureView }
@@ -271,7 +270,7 @@ internal class DualVideoStateMachine(
     var onRecoveredCallback: ((playbackId: UUID, cause: GaplessEvent.Recovered.Cause, attempt: Int, otherDecoderOpen: Boolean, message: String) -> Unit)? = null
 
     val isNextReady: Boolean
-        get() = queued != null || playedOnto != null || ready(inactiveSlot)
+        get() = queued != null || playedOnto != null || ready[inactiveSlot]
 
     /**
      * Whether the clip with [playbackId] can be put on screen here within the shared budget. A clip
@@ -459,14 +458,14 @@ internal class DualVideoStateMachine(
         // A clip above 1080p is staged with a decoder only while the guard has room for it. One
         // of unknown size, while a large clip holds a decoder, is opened without one to read its
         // size first; see onTracksChanged.
-        val guard = largeGuard
-        val heldBack = behindAnother && guard != null && when (large[slot]) {
-            true -> !guard.hasRoom(largeHolders[slot])
-            null -> guard.anyHeldBesides(listOf(largeHolders[slot]))
+        val heldBack = behindAnother && when (large[slot]) {
+            true -> !largeGuard.hasRoom(largeHolders[slot])
+            null -> largeGuard.anyHeldBesides(largeHolders[slot])
             false -> false
         }
         if (probe) {
             probing = item
+            hardCutReason[slot] = "played before its formats were read"
             deferred[slot] = true
             openAhead(slot)
             return
@@ -492,7 +491,7 @@ internal class DualVideoStateMachine(
 
     /** Tells [largeGuard] whether [slot] holds a decoder for a clip above 1080p. */
     private fun syncLarge(slot: Int) {
-        largeGuard?.set(largeHolders[slot], items[slot] != null && !deferred[slot] && large[slot] == true)
+        largeGuard.set(largeHolders[slot], items[slot] != null && !deferred[slot] && large[slot] == true)
     }
 
     /**
@@ -500,11 +499,10 @@ internal class DualVideoStateMachine(
      * large clip took a decoder since it was staged, here or in another player.
      */
     private fun holdBackLarge() {
-        val guard = largeGuard ?: return
         val slot = inactiveSlot
         if (released || items[currentSlot] == null || items[slot] == null) return
         if (deferred[slot] || slot == pendingFlip || large[slot] != true) return
-        if (guard.hasRoom(largeHolders[slot])) return
+        if (largeGuard.hasRoom(largeHolders[slot])) return
         Log.w(VIDEO_TAG, "Slot $slot (${items[slot]?.assetId}): another clip above 1080p holds a decoder; its cut will be a hard cut")
         park(slot, "another clip above 1080p holds a decoder")
     }
@@ -954,6 +952,7 @@ internal class DualVideoStateMachine(
         soundOnly[slot] = false
         requestHeaders.set(slot, emptyMap())
         deferred[slot] = false
+        hardCutReason[slot] = null
         large[slot] = null
         sizing[slot] = false
         lastFrameAt[slot].set(0L)
@@ -1061,7 +1060,7 @@ internal class DualVideoStateMachine(
         diagnostics?.stop(textureWatch)
         released = true
         handler.removeCallbacksAndMessages(null)
-        largeGuard?.removeListener(onLargeTaken)
+        largeGuard.removeListener(onLargeTaken)
         clear()
         players.forEach {
             it.clearVideoSurface()
@@ -1178,7 +1177,7 @@ internal class DualVideoStateMachine(
             Log.w(VIDEO_TAG, "Second video decoder failed to open; this clip gets a hard cut")
             recovered(staged, GaplessEvent.Recovered.Cause.Decoder, true, "a second video decoder failed to open; this clip gets a hard cut")
         } else {
-            // The app hears of it through Recovered below, and decides whether to ask for hard cuts.
+            // The app hears of it through Recovered below, and can lower maxVideoDecoders.
             Log.w(VIDEO_TAG, "Playing clip lost its decoder; the next cut is a hard cut")
         }
         // Its player is idle after the error, or is stopped here.
@@ -1276,8 +1275,7 @@ internal class DualVideoStateMachine(
      * large is parked if the guard has no room for it.
      */
     private fun learnSize(slot: Int, tracks: Tracks) {
-        val guard = largeGuard ?: return
-        val format = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.length > 0 }?.getTrackFormat(0) ?: return
+        val format = tracks.firstFormat(C.TRACK_TYPE_VIDEO) ?: return
         if (format.width <= 0 || format.height <= 0) return
         val isLarge = format.width.toLong() * format.height > LargeVideoGuard.LARGE_PIXELS
         val wasSizing = sizing[slot]
@@ -1285,7 +1283,7 @@ internal class DualVideoStateMachine(
         large[slot] = isLarge
         sizing[slot] = false
         if (wasSizing) {
-            if (!isLarge || guard.hasRoom(largeHolders[slot])) unparkSized(slot)
+            if (!isLarge || largeGuard.hasRoom(largeHolders[slot])) unparkSized(slot)
             return
         }
         syncLarge(slot)
@@ -1384,8 +1382,6 @@ internal class DualVideoStateMachine(
     private fun isFrozen(slot: Int) =
         pendingFlip != -1 && slot != pendingFlip && slot == renderState.activeSlot
 
-    private fun ready(slot: Int) = if (slot == 0) readyA else readyB
-
     /** Tells the player which view shows each slot. */
     private fun syncViews() {
         val a = surfaces.shownOn(0)
@@ -1402,7 +1398,7 @@ internal class DualVideoStateMachine(
     }
 
     private fun setReady(slot: Int, value: Boolean) {
-        if (slot == 0) readyA = value else readyB = value
+        ready[slot] = value
     }
 
     private fun size(slot: Int) = if (slot == 0) renderState.sizeA else renderState.sizeB
@@ -1490,7 +1486,7 @@ internal class DualVideoStateMachine(
                         diagnostics?.decoder(decoderName, opened = true, initializationDurationMs)
                         if (players[slot] !== this@apply) return
                         decoderOpenedAt[slot] = SystemClock.elapsedRealtime()
-                        if (surfaces.shared) surfaces.onDecoderInitialized(slot, decoderName)
+                        surfaces.onDecoderInitialized(slot, decoderName)
                     }
 
                     override fun onVideoDecoderReleased(eventTime: AnalyticsListener.EventTime, decoderName: String) {
@@ -1499,7 +1495,7 @@ internal class DualVideoStateMachine(
                         diagnostics?.decoder(decoderName, opened = false, 0L)
                         if (players[slot] !== this@apply) return
                         decoderOpenedAt[slot] = 0L
-                        if (surfaces.shared) surfaces.onDecoderReleased(slot)
+                        surfaces.onDecoderReleased(slot)
                     }
                 })
                 addListener(object : Player.Listener {

@@ -3,6 +3,7 @@ package io.screenly.labs.gapless
 import android.content.Context
 import android.os.Looper
 import androidx.annotation.MainThread
+import io.screenly.labs.gapless.internal.requireValidHeaders
 import io.screenly.labs.gapless.internal.audio.AudioChannel
 import io.screenly.labs.gapless.internal.audio.ExoAudioEngine
 import kotlinx.coroutines.flow.SharedFlow
@@ -147,13 +148,6 @@ public class GaplessAudio(context: Context) : AutoCloseable {
         require(track.id.isNotBlank()) { "Track with uri \"${track.uri}\" has a blank id" }
         require(track.uri.isNotBlank()) { "Track \"${track.id}\" has a blank uri" }
         require(track.volume in 0f..1f) { "Track \"${track.id}\" volume ${track.volume} is outside 0.0..1.0" }
-        for ((name, value) in track.requestHeaders) {
-            require(name.isNotBlank() && name.none { it.isWhitespace() || it == ':' }) {
-                "Track \"${track.id}\" has an invalid request header name \"$name\""
-            }
-            require(value.none { it == '\r' || it == '\n' }) {
-                "Track \"${track.id}\" request header \"$name\" has a line break in its value"
-            }
-        }
+        requireValidHeaders("Track \"${track.id}\"", track.requestHeaders)
     }
 }

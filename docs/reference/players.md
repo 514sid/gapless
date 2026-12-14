@@ -27,7 +27,7 @@ Box(Modifier.fillMaxSize()) {
     GaplessPlayer(videoController, Modifier.fillMaxSize(), decoders = decoders)
     GaplessPlayer(overlayController, Modifier.fillMaxSize(), decoders = decoders)   // drawn over it
 }
-overlayController.start(GaplessAsset.Web(id = "clock", uri = clockUrl, placement = GaplessPlacement(x = 0.75f, width = 0.25f, height = 0.2f)))
+overlayController.play(GaplessAsset.Web(id = "clock", uri = clockUrl, placement = GaplessPlacement(x = 0.75f, width = 0.25f, height = 0.2f)))
 ```
 
 Each asset has its own placement, so the layout inside a player isn't fixed either: the next asset can sit
@@ -66,11 +66,12 @@ change together, each as close to that time as its cut allows, and each cut's `S
 reached the screen (`cutLatencyMs`). An asset that isn't ready by then cuts as soon as it is. On screens
 synced to a shared clock, the same steps with times on that clock change the layout on every screen at once.
 
-What counts as unchanged is the app's choice. Assets are compared by value, `revision` included, except a
-`Content`'s composable (see [`GaplessAsset`](assets.md)). An asset with anything changed, its `placement`
-included, is a new item: it is loaded at its new place and cut to, so a video starts from the beginning and a
-page is loaded again. To restart an asset that hasn't changed, a page to load afresh say, bump its
-`revision`.
+What counts as unchanged is the app's choice; leave alone a player whose asset is the same as the one it
+shows, and it keeps playing. Calling `play` with the asset already on screen loads it again and cuts to it.
+Assets are compared by value, except a `Content`'s composable (see [`GaplessAsset`](assets.md)). An asset
+with anything changed, its `placement` included, is a new item: it is loaded at its new place and cut to, so a
+video starts from the beginning and a page is loaded again. To restart an asset that hasn't changed, a page to
+load afresh say, give it a new `id`.
 
 ## Sharing video decoders
 

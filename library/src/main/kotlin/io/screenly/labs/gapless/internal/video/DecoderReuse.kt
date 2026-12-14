@@ -42,5 +42,5 @@ private fun sameVideo(a: Format, b: Format): Boolean {
     return pa == pb
 }
 
-private fun Tracks.firstFormat(type: Int): Format? =
+internal fun Tracks.firstFormat(type: Int): Format? =
     groups.firstOrNull { it.type == type && it.length > 0 }?.getTrackFormat(0)
